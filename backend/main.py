@@ -34,6 +34,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
 logger = logging.getLogger(__name__)
 _pricing_refresh_lock = asyncio.Lock()
 
