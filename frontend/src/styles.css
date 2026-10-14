@@ -1245,6 +1245,28 @@ img {
   min-height: 44px;
 }
 
+.admin-select,
+select {
+  color-scheme: dark;
+}
+
+.admin-select option,
+select option {
+  background-color: #12121a;
+  color: #fafafa;
+}
+
+.theme-light .admin-select,
+.theme-light select {
+  color-scheme: light;
+}
+
+.theme-light .admin-select option,
+.theme-light select option {
+  background-color: #ffffff;
+  color: #18181b;
+}
+
 .admin-select {
   appearance: none;
   padding-right: 44px;

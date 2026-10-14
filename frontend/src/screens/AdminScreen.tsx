@@ -159,8 +159,8 @@ export function AdminScreen({ authToken, authUser }: AdminScreenProps) {
             value={roleFilter}
           >
             <option value="">All roles</option>
-            <option value="na">NA</option>
-            <option value="collector">Collector</option>
+            <option value="na">NA (No Access)</option>
+            <option value="collector">Collector (User)</option>
             <option value="admin">Admin</option>
           </select>
         </div>
@@ -212,8 +212,8 @@ export function AdminScreen({ authToken, authUser }: AdminScreenProps) {
                             }}
                             value={getEffectiveRole(user)}
                           >
-                            <option value="na">NA</option>
-                            <option value="collector">Collector</option>
+                            <option value="na">NA (No Access)</option>
+                            <option value="collector">Collector (User)</option>
                             <option value="admin">Admin</option>
                           </select>
                         </td>
