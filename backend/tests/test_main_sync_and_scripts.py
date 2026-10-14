@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from httpx import AsyncClient
 
 from backend.main import (
     _pricing_catalog_scheduler_loop,
@@ -457,3 +458,10 @@ async def test_script_main_functions_and_entrypoints() -> None:
         if reset_database_module is not None:
             sys.modules["backend.scripts.reset_database"] = reset_database_module
     assert mock_asyncio_run.called
+
+
+@pytest.mark.asyncio
+async def test_health_check_returns_200(async_client: AsyncClient) -> None:
+    response = await async_client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
