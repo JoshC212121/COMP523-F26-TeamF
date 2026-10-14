@@ -6,7 +6,7 @@ ENV UV_LINK_MODE=copy
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
-COPY pyproject.toml ./
+COPY pyproject.toml uv.lock* ./
 COPY alembic.ini ./
 
 RUN uv sync --no-dev
