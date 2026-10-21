@@ -32,7 +32,10 @@ from ..services.admin_service import (
 	list_users_page,
 	update_user_role,
 )
-from ..services.pricing_catalog_sync_service import get_pricing_catalog_sync_settings
+from ..services.pricing_catalog_sync_service import (
+	get_pricing_catalog_sync_settings,
+	refresh_pricing_catalog,
+)
 
 router = APIRouter()
 scheduler_bearer_scheme = HTTPBearer(auto_error=True)
@@ -111,11 +114,10 @@ async def get_pricing_catalog_status(
 	tags=["Admin - Pricing Catalog"],
 )
 async def refresh_pricing_catalog_now(
+	repository: PricingCatalogRepositoryDI,
 	_: None = Depends(_require_scheduler_identity),
 ) -> PricingCatalogRefreshResponse:
-	from ..main import _run_pricing_catalog_refresh_once
-
-	result = await _run_pricing_catalog_refresh_once()
+	result = await refresh_pricing_catalog(repository)
 	return PricingCatalogRefreshResponse(rows_loaded=result.rows_loaded)
 
 

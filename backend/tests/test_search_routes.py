@@ -1,31 +1,49 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from unittest.mock import MagicMock, patch
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
+
+from backend.db.models import PricingCatalogTable
+from backend.main import app
 
 
-@pytest.mark.asyncio
-async def test_search_cards_valid_query_returns_pricing_results(async_client: AsyncClient) -> None:
-    mock_match = MagicMock(
-        id="charizard-base-4",
-        console_name="Pokemon Base Set",
-        product_name="Charizard #4",
-        loose_price=249.99,
-        tcg_id="base1-4",
-        image_url="https://example.com/cards/charizard.jpg",
-        refreshed_at=datetime.now(UTC),
-    )
+@pytest.fixture
+def search_routes_sessionlocal(monkeypatch: pytest.MonkeyPatch, db_session_factory):
+    monkeypatch.setattr("backend.api.search_routes.SessionLocal", db_session_factory)
+    return db_session_factory
 
-    async def _mock_search_cards(query: str):
-        return [mock_match]
 
-    mock_search_cards = MagicMock(side_effect=_mock_search_cards)
+@asynccontextmanager
+async def _client() -> AsyncIterator[AsyncClient]:
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
+        yield client
 
-    with patch("backend.api.search_routes.search_cards", new=mock_search_cards):
-        response = await async_client.get("/api/search/cards", params={"query": "Charizard"})
+
+async def _seed_charizard(session_factory) -> None:
+    async with session_factory() as session:
+        session.add(
+            PricingCatalogTable(
+                id="base1-4",
+                console_name="Pokemon Base Set",
+                product_name="Charizard #4",
+                loose_price=249.99,
+                tcg_id="base1-4",
+                image_url="https://example.com/cards/charizard.jpg",
+            )
+        )
+        await session.commit()
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_search_cards_valid_query_returns_pricing_results(search_routes_sessionlocal) -> None:
+    await _seed_charizard(search_routes_sessionlocal)
+
+    async with _client() as client:
+        response = await client.get("/api/search/cards", params={"query": "Charizard"})
 
     assert response.status_code == 200
     body = response.json()
@@ -34,25 +52,31 @@ async def test_search_cards_valid_query_returns_pricing_results(async_client: As
 
     first_result = body["results"][0]
     assert isinstance(first_result["loose_price"], float)
-    assert first_result["id"] == "charizard-base-4"
+    assert first_result["id"] == "base1-4"
     assert first_result["product_name"] == "Charizard #4"
     assert first_result["image_url"] == "https://example.com/cards/charizard.jpg"
-    mock_search_cards.assert_called_once_with("Charizard")
 
 
-@pytest.mark.asyncio
-async def test_search_cards_invalid_query_returns_empty_results(async_client: AsyncClient) -> None:
-    async def _mock_search_cards(query: str):
-        return []
+@pytest.mark.asyncio(loop_scope="session")
+async def test_search_cards_query_is_case_insensitive(search_routes_sessionlocal) -> None:
+    await _seed_charizard(search_routes_sessionlocal)
 
-    mock_search_cards = MagicMock(side_effect=_mock_search_cards)
+    async with _client() as client:
+        response = await client.get("/api/search/cards", params={"query": "chariz"})
 
-    with patch("backend.api.search_routes.search_cards", new=mock_search_cards):
-        response = await async_client.get("/api/search/cards", params={"query": "MissingNo999"})
+    assert response.status_code == 200
+    assert len(response.json()["results"]) == 1
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_search_cards_no_match_returns_empty_results(search_routes_sessionlocal) -> None:
+    _ = search_routes_sessionlocal
+
+    async with _client() as client:
+        response = await client.get("/api/search/cards", params={"query": "MissingNo999"})
 
     assert response.status_code == 200
     assert response.json() == {"results": []}
-    mock_search_cards.assert_called_once_with("MissingNo999")
 
 
 @pytest.mark.asyncio
@@ -63,21 +87,15 @@ async def test_search_cards_missing_query_returns_422(async_client: AsyncClient)
 
 
 @pytest.mark.asyncio
-async def test_search_card_info_valid_payload_returns_pricing_results(async_client: AsyncClient) -> None:
-    mock_match = MagicMock(
-        id="charizard-base-4",
-        console_name="Pokemon Base Set",
-        product_name="Charizard #4",
-        loose_price=249.99,
-        tcg_id="base1-4",
-        image_url="https://example.com/cards/charizard.jpg",
-        refreshed_at=datetime.now(UTC),
-    )
+async def test_search_cards_short_query_returns_422(async_client: AsyncClient) -> None:
+    response = await async_client.get("/api/search/cards", params={"query": "C"})
 
-    async def _mock_get_all_card_info(card_identity):
-        return [mock_match]
+    assert response.status_code == 422
 
-    mock_get_all_card_info = MagicMock(side_effect=_mock_get_all_card_info)
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_search_card_info_valid_payload_returns_pricing_results(search_routes_sessionlocal) -> None:
+    await _seed_charizard(search_routes_sessionlocal)
 
     payload = {
         "name": "Charizard",
@@ -85,20 +103,15 @@ async def test_search_card_info_valid_payload_returns_pricing_results(async_clie
         "language": "English",
     }
 
-    with patch("backend.api.search_routes.get_all_card_info", new=mock_get_all_card_info):
-        response = await async_client.post("/api/search/card-info", json=payload)
+    async with _client() as client:
+        response = await client.post("/api/search/card-info", json=payload)
 
     assert response.status_code == 200
     body = response.json()
     assert "results" in body
     assert len(body["results"]) == 1
     assert isinstance(body["results"][0]["loose_price"], float)
-
-    mock_get_all_card_info.assert_called_once()
-    called_identity = mock_get_all_card_info.call_args.args[0]
-    assert called_identity.name == "Charizard"
-    assert called_identity.card_number == "4"
-    assert called_identity.language == "English"
+    assert body["results"][0]["product_name"] == "Charizard #4"
 
 
 @pytest.mark.asyncio
