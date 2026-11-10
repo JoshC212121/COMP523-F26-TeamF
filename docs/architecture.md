@@ -23,7 +23,7 @@ FastAPI route modules live in `backend/api`:
 - `/api/scan`
 Routes should stay thin. Business behavior belongs in `backend/services`, and persistence access belongs in `backend/repositories`.
 
-Auth, collection, admin user management, and pricing catalog flows use FastAPI dependency injection with request-scoped async sessions. Scan and search are service flows backed by Gemini and/or the pricing catalog. The standalone library feature was scratched because appraise-page search covers the card lookup workflow; leftover library code is retained only for possible future work.
+Auth, collection, admin user management, and pricing catalog flows use FastAPI dependency injection with request-scoped async sessions. Single-card scan is a Gemini plus pricing-catalog flow. `POST /api/scan/batch` finds several cards in one photo, identifies them in one Gemini call, and prices each card through Scrydex. Search uses the pricing catalog. The standalone library feature was scratched because appraise-page search covers the card lookup workflow; leftover library code is retained only for possible future work.
 
 ## Frontend Boundaries
 

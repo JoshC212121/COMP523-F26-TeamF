@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 from ..models.card_model import CardIdentity
 from ..models.card_search_model import CardPricingMatchModel
 from ..models.scan_result_model import ScanResultModel
-from .pricing_service import get_all_card_info, get_card_info
+from .tcgcsv_service import get_all_card_info, get_card_info
 
 
 async def identify_card_from_image(image_bytes: bytes) -> ScanResultModel:
@@ -20,17 +20,8 @@ async def identify_card_from_image(image_bytes: bytes) -> ScanResultModel:
 
     load_dotenv()
 
-    project_id = os.getenv("GOOGLE_CLOUD_PROJECT")
-    location = os.getenv("GOOGLE_CLOUD_LOCATION", "us-central1")
-
-    client = genai.Client(
-        vertexai=True,        
-        project=project_id,    
-        location=location   
-    )
-
-    # print("Models: ")
-    # print(list(client.models.list()))
+    api_key = os.getenv("GEMINI_API_KEY")
+    client = genai.Client(api_key=api_key)
 
     try:
         response = client.models.generate_content(
@@ -46,7 +37,7 @@ async def identify_card_from_image(image_bytes: bytes) -> ScanResultModel:
                 response_schema=CardIdentity,
                 temperature=0.0,
                 thinking_config={
-                    "thinking_budget": 0,  # No extra 'thoughts' needed for OCR
+                    "thinking_budget": 0,
                     "include_thoughts": False
                 }
             )
@@ -57,7 +48,6 @@ async def identify_card_from_image(image_bytes: bytes) -> ScanResultModel:
             detail="The scan service is temporarily down. Use search or try again later.",
         ) from exc
 
-    print("RESPONSE" + response.text)
     data = json.loads(response.text)
     raw_card_number = data.get("card_number") or data.get("card number")
     parsed_card_number = raw_card_number.split(
@@ -70,7 +60,6 @@ async def identify_card_from_image(image_bytes: bytes) -> ScanResultModel:
     )
     pricing, console_name, image_url = await get_card_info(card)
     matches = await get_all_card_info(card)
-    print("API RESPONSE", pricing, console_name, image_url)
 
     matched_cards = None
     if len(matches) > 1:

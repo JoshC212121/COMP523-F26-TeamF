@@ -66,7 +66,11 @@ async def _ensure_test_database_exists(database_url: str) -> None:
 @pytest.fixture(scope="session")
 def test_database_url() -> str:
     database_url = _test_database_url()
-    asyncio.run(_ensure_test_database_exists(database_url))
+    loop = asyncio.new_event_loop()
+    try:
+        loop.run_until_complete(_ensure_test_database_exists(database_url))
+    finally:
+        loop.close()
 
     return database_url
 

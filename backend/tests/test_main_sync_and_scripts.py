@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import asyncio
 import runpy
 import sys
-from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -11,14 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from httpx import AsyncClient
 
-from backend.main import (
-    _pricing_catalog_scheduler_loop,
-    _run_pricing_catalog_refresh_once,
-    app,
-    lifespan,
-    shutdown_background_tasks,
-    verify_database_connection,
-)
+from backend.main import app, lifespan, verify_database_connection
 from backend.repositories.pricing_catalog_repository import PricingCatalogRecord
 from backend.scripts.create_database import (
     _create_database_if_missing,
@@ -29,9 +20,6 @@ from backend.scripts.reset_database import _reset_schema
 from backend.scripts.seed_data import _parse_price, seed_dev_data
 from backend.services.pricing_catalog_sync_service import (
     PricingCatalogSyncResult,
-    _as_bool,
-    _parse_catalog_csv,
-    _parse_loose_price,
     get_pricing_catalog_sync_settings,
     refresh_pricing_catalog,
 )
@@ -77,74 +65,12 @@ class _SeedSession:
 
 
 @pytest.mark.asyncio
-async def test_lifespan_runs_startup_and_shutdown_hooks() -> None:
-    with patch("backend.main.verify_database_connection", new=AsyncMock()) as mock_startup, patch(
-        "backend.main.shutdown_background_tasks",
-        new=AsyncMock(),
-    ) as mock_shutdown:
+async def test_lifespan_runs_startup_hook() -> None:
+    with patch("backend.main.verify_database_connection", new=AsyncMock()) as mock_startup:
         async with lifespan(app):
             pass
 
     mock_startup.assert_awaited_once()
-    mock_shutdown.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_run_pricing_catalog_refresh_once_skips_when_locked() -> None:
-    import backend.main as main_module
-
-    await main_module._pricing_refresh_lock.acquire()
-    try:
-        with patch("backend.main.SessionLocal") as mock_session_local:
-            result = await _run_pricing_catalog_refresh_once()
-    finally:
-        main_module._pricing_refresh_lock.release()
-
-    assert result == PricingCatalogSyncResult(rows_loaded=0)
-    mock_session_local.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_run_pricing_catalog_refresh_once_refreshes_repository() -> None:
-    session = MagicMock(name="session")
-    repository = MagicMock(name="repository")
-    sync_result = PricingCatalogSyncResult(rows_loaded=2)
-
-    with patch("backend.main.SessionLocal", return_value=_SessionContext(session)), patch(
-        "backend.main.get_pricing_catalog_repository",
-        return_value=repository,
-    ) as mock_get_repository, patch(
-        "backend.main.refresh_pricing_catalog",
-        new=AsyncMock(return_value=sync_result),
-    ) as mock_refresh:
-        result = await _run_pricing_catalog_refresh_once()
-
-    assert result == sync_result
-    mock_get_repository.assert_called_once_with(session)
-    mock_refresh.assert_awaited_once_with(repository)
-
-
-@pytest.mark.asyncio
-async def test_pricing_catalog_scheduler_loop_logs_startup_and_periodic_failures() -> None:
-    run_calls = {"count": 0}
-
-    async def _mock_run_once():
-        run_calls["count"] += 1
-        if run_calls["count"] <= 2:
-            raise RuntimeError("boom")
-        raise asyncio.CancelledError
-
-    async def _mock_sleep(_seconds: int):
-        return None
-
-    with patch("backend.main._run_pricing_catalog_refresh_once", new=AsyncMock(side_effect=_mock_run_once)), patch(
-        "backend.main.asyncio.sleep",
-        new=AsyncMock(side_effect=_mock_sleep),
-    ), patch("backend.main.logger.exception") as mock_log_exception:
-        with pytest.raises(asyncio.CancelledError):
-            await _pricing_catalog_scheduler_loop(3600, run_on_startup=True)
-
-    assert mock_log_exception.call_count == 2
 
 
 @pytest.mark.asyncio
@@ -159,74 +85,17 @@ async def test_verify_database_connection_returns_early_for_non_postgres() -> No
 
 
 @pytest.mark.asyncio
-async def test_verify_database_connection_skips_scheduler_when_sync_disabled() -> None:
+async def test_verify_database_connection_checks_postgres() -> None:
     session = MagicMock(name="session")
     session.exec = AsyncMock()
 
     with patch(
         "backend.main.get_database_settings",
         return_value=SimpleNamespace(data_provider="postgres"),
-    ), patch("backend.main.SessionLocal", return_value=_SessionContext(session)), patch(
-        "backend.main.get_pricing_catalog_sync_settings",
-        return_value=SimpleNamespace(enabled=False, interval_seconds=3600, run_on_startup=False),
-    ), patch("backend.main.asyncio.create_task") as mock_create_task:
+    ), patch("backend.main.SessionLocal", return_value=_SessionContext(session)):
         await verify_database_connection()
 
     session.exec.assert_awaited_once()
-    mock_create_task.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_verify_database_connection_starts_scheduler_when_enabled() -> None:
-    session = MagicMock(name="session")
-    session.exec = AsyncMock()
-    created_task = MagicMock(name="task")
-    created_coroutines: list[object] = []
-
-    def _capture_task(coro):
-        created_coroutines.append(coro)
-        coro.close()
-        return created_task
-
-    with patch(
-        "backend.main.get_database_settings",
-        return_value=SimpleNamespace(data_provider="postgres"),
-    ), patch("backend.main.SessionLocal", return_value=_SessionContext(session)), patch(
-        "backend.main.get_pricing_catalog_sync_settings",
-        return_value=SimpleNamespace(enabled=True, interval_seconds=7200, run_on_startup=True),
-    ), patch("backend.main.asyncio.create_task", side_effect=_capture_task) as mock_create_task:
-        await verify_database_connection()
-
-    assert app.state.pricing_catalog_refresh_task is created_task
-    mock_create_task.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_shutdown_background_tasks_handles_missing_and_cancelled_task() -> None:
-    if hasattr(app.state, "pricing_catalog_refresh_task"):
-        delattr(app.state, "pricing_catalog_refresh_task")
-
-    await shutdown_background_tasks()
-
-    class _Task:
-        def __init__(self) -> None:
-            self.cancelled = False
-
-        def cancel(self) -> None:
-            self.cancelled = True
-
-        def __await__(self):
-            async def _wait():
-                raise asyncio.CancelledError
-
-            return _wait().__await__()
-
-    task = _Task()
-    app.state.pricing_catalog_refresh_task = task
-
-    await shutdown_background_tasks()
-
-    assert task.cancelled is True
 
 
 @pytest.mark.asyncio
@@ -247,71 +116,66 @@ async def test_admin_patch_user_role_success(async_client) -> None:
     assert response.json()["role"] == "collector"
 
 
-def test_pricing_catalog_sync_settings_and_parse_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _as_bool(None, default=True) is True
-    assert _as_bool("on") is True
-    assert _as_bool("off") is False
-    assert _parse_loose_price(None) == 0.0
-    assert _parse_loose_price("") == 0.0
-    assert _parse_loose_price("$1,234.50") == 1234.5
-    assert _parse_loose_price("oops") == 0.0
-
-    monkeypatch.setenv("PRICING_CATALOG_REFRESH_ENABLED", "false")
-    monkeypatch.setenv("PRICING_CATALOG_REFRESH_INTERVAL_SECONDS", "30")
-    monkeypatch.setenv("PRICING_CATALOG_REFRESH_ON_STARTUP", "no")
+def test_pricing_catalog_sync_settings_defaults() -> None:
     settings = get_pricing_catalog_sync_settings()
-    assert settings.enabled is False
-    assert settings.interval_seconds == 3600
+
+    assert settings.enabled is True
+    assert settings.interval_seconds == 86400
     assert settings.run_on_startup is False
-
-    monkeypatch.setenv("PRICING_CATALOG_REFRESH_INTERVAL_SECONDS", "oops")
-    assert get_pricing_catalog_sync_settings().interval_seconds == 604800
-
-
-def test_parse_catalog_csv_dedupes_records_and_builds_image_urls() -> None:
-    csv_payload = """id,console-name,product-name,loose-price,tcg-id
-,Pokemon Base Set,Missing,10,
-pc-1,Pokemon Base Set,Charizard #4,$249.99,1234
-pc-1,Pokemon Base Set,Charizard #4,10,1234
-pc-2,Pokemon Jungle,Pikachu #25,, 
-"""
-
-    records = _parse_catalog_csv(csv_payload)
-
-    assert records == [
-        PricingCatalogRecord(
-            id="pc-1",
-            console_name="Pokemon Base Set",
-            product_name="Charizard #4",
-            loose_price=10.0,
-            tcg_id="1234",
-            image_url="https://tcgplayer-cdn.tcgplayer.com/product/1234_in_1000x1000.jpg",
-        ),
-        PricingCatalogRecord(
-            id="pc-2",
-            console_name="Pokemon Jungle",
-            product_name="Pikachu #25",
-            loose_price=0.0,
-            tcg_id=None,
-            image_url="",
-        ),
-    ]
 
 
 @pytest.mark.asyncio
-async def test_refresh_pricing_catalog_uses_background_fetch_and_repository() -> None:
+async def test_refresh_pricing_catalog_maps_records_and_uses_repository() -> None:
     repository = MagicMock(name="repository")
     repository.replace_all_rows = AsyncMock(return_value=2)
 
+    raw_records = [
+        {
+            "id": "11",
+            "console_name": "Base Set",
+            "product_name": "Charizard",
+            "loose_price": 249.99,
+            "tcg_id": "11",
+            "image_url": "https://img/11.jpg",
+        },
+        {
+            "id": "12",
+            "console_name": "Base Set",
+            "product_name": "Blastoise",
+            "loose_price": 90.0,
+            "tcg_id": "12",
+            "image_url": "",
+        },
+    ]
+
     with patch(
-        "backend.services.pricing_catalog_sync_service.asyncio.to_thread",
-        new=AsyncMock(return_value="id,console-name,product-name,loose-price,tcg-id\npc-1,Set,Card,12,1\npc-2,Set,Card 2,4,\n"),
-    ) as mock_to_thread:
+        "backend.services.pricing_catalog_sync_service.generate_catalog_records",
+        new=AsyncMock(return_value=raw_records),
+    ) as mock_generate:
         result = await refresh_pricing_catalog(repository)
 
-    mock_to_thread.assert_awaited_once()
+    mock_generate.assert_awaited_once()
     repository.replace_all_rows.assert_awaited_once()
-    assert result.rows_loaded == 2
+    stored_records = repository.replace_all_rows.await_args.args[0]
+    assert stored_records == [
+        PricingCatalogRecord(
+            id="11",
+            console_name="Base Set",
+            product_name="Charizard",
+            loose_price=249.99,
+            tcg_id="11",
+            image_url="https://img/11.jpg",
+        ),
+        PricingCatalogRecord(
+            id="12",
+            console_name="Base Set",
+            product_name="Blastoise",
+            loose_price=90.0,
+            tcg_id="12",
+            image_url="",
+        ),
+    ]
+    assert result == PricingCatalogSyncResult(rows_loaded=2)
 
 
 def test_create_database_helpers_and_migration_runner(monkeypatch: pytest.MonkeyPatch) -> None:

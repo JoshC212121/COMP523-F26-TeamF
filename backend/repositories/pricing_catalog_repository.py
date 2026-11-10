@@ -13,7 +13,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from ..db.models import PricingCatalogTable
 
-PRICING_CATALOG_UPSERT_BATCH_SIZE = 4000
+PRICING_CATALOG_UPSERT_BATCH_SIZE = 500
 
 
 @dataclass
@@ -63,7 +63,7 @@ class PostgresPricingCatalogRepository:
         ]
 
         for start in range(0, len(rows), PRICING_CATALOG_UPSERT_BATCH_SIZE):
-            batch = rows[start : start + PRICING_CATALOG_UPSERT_BATCH_SIZE]
+            batch = rows[start: start + PRICING_CATALOG_UPSERT_BATCH_SIZE]
             statement = insert(PricingCatalogTable).values(batch)
             statement = statement.on_conflict_do_update(
                 index_elements=[PricingCatalogTable.id],

@@ -22,6 +22,7 @@ docker compose up -d postgres
 ./scripts/create_database.sh
 uv run uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
 npm --prefix frontend run dev -- --host 0.0.0.0 --port 5173
+./scripts/dev.sh
 ./scripts/run_qa.sh
 ```
 

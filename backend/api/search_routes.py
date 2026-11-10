@@ -7,8 +7,10 @@ from ..models.card_search_model import (
     CardPricingMatchModel,
     CardPricingMatchResponseModel,
 )
-from ..services.pricing_service import get_all_card_info
-from ..services.search_service import search_cards
+from backend.db.session import SessionLocal
+from backend.repositories.pricing_catalog_repository import PostgresPricingCatalogRepository
+from sqlmodel import select
+from backend.db.models import PricingCatalogTable
 
 router = APIRouter(tags=["Search"])
 
@@ -22,10 +24,17 @@ async def search_cards_endpoint(
     query: str = Query(..., min_length=2),
     current_user: AuthTokenPayload = Depends(require_roles("na", "collector", "admin")),
 ) -> CardPricingMatchResponseModel:
-    """Return pricing catalog matches for the provided query."""
-
+    """Return pricing catalog matches for the provided query from the local TCGCSV cache."""
     _ = current_user
-    matches = await search_cards(query)
+    
+    async with SessionLocal() as session:
+        statement = (
+            select(PricingCatalogTable)
+            .where(PricingCatalogTable.product_name.ilike(f"%{query}%"))
+            .limit(50)
+        )
+        db_matches = (await session.exec(statement)).all()
+
     results = [
         CardPricingMatchModel(
             id=match.id,
@@ -36,7 +45,7 @@ async def search_cards_endpoint(
             image_url=match.image_url,
             refreshed_at=match.refreshed_at,
         )
-        for match in matches
+        for match in db_matches
     ]
     return CardPricingMatchResponseModel(results=results)
 
@@ -51,9 +60,16 @@ async def search_card_info_endpoint(
     current_user: AuthTokenPayload = Depends(require_roles("na", "collector", "admin")),
 ) -> CardPricingMatchResponseModel:
     """Return all full pricing-catalog matches for the provided card identity."""
-
     _ = current_user
-    matches = await get_all_card_info(card)
+    
+    async with SessionLocal() as session:
+        statement = (
+            select(PricingCatalogTable)
+            .where(PricingCatalogTable.product_name.ilike(f"%{card.name}%"))
+            .limit(50)
+        )
+        db_matches = (await session.exec(statement)).all()
+
     results = [
         CardPricingMatchModel(
             id=match.id,
@@ -64,6 +80,6 @@ async def search_card_info_endpoint(
             image_url=match.image_url,
             refreshed_at=match.refreshed_at,
         )
-        for match in matches
+        for match in db_matches
     ]
     return CardPricingMatchResponseModel(results=results)

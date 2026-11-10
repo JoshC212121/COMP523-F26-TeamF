@@ -45,6 +45,7 @@ async def test_pricing_catalog_status_returns_admin_snapshot(
 async def test_pricing_catalog_refresh_accepts_cloud_scheduler_oidc_token(
     async_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
+    repository_mocks: dict[str, MagicMock],
 ) -> None:
     monkeypatch.setenv("PRICING_CATALOG_REFRESH_SERVICE_ACCOUNT_EMAIL", "scheduler@example.iam.gserviceaccount.com")
     monkeypatch.setenv("PRICING_CATALOG_REFRESH_AUDIENCE", "https://example.run.app/api/admin/pricing-catalog/refresh")
@@ -53,9 +54,9 @@ async def test_pricing_catalog_refresh_accepts_cloud_scheduler_oidc_token(
         "backend.api.admin_routes.id_token.verify_oauth2_token",
         return_value={"email": "scheduler@example.iam.gserviceaccount.com"},
     ), patch(
-        "backend.main._run_pricing_catalog_refresh_once",
+        "backend.api.admin_routes.refresh_pricing_catalog",
         new=AsyncMock(return_value=PricingCatalogSyncResult(rows_loaded=2)),
-    ):
+    ) as mock_refresh:
         response = await async_client.post(
             "/api/admin/pricing-catalog/refresh",
             headers={"Authorization": "Bearer fake-token"},
@@ -63,6 +64,7 @@ async def test_pricing_catalog_refresh_accepts_cloud_scheduler_oidc_token(
 
     assert response.status_code == 200
     assert response.json() == {"rows_loaded": 2}
+    mock_refresh.assert_awaited_once_with(repository_mocks["pricing_repository"])
 
 
 @pytest.mark.asyncio

@@ -19,6 +19,8 @@ docker compose up -d postgres
 ./scripts/create_database.sh
 ```
 
+`./scripts/dev.sh` starts Postgres, applies migrations, and runs the API and frontend.
+
 ## Quality Commands
 
 Full QA:

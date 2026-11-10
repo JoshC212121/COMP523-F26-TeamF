@@ -8,7 +8,7 @@ Table definitions live in `backend/db/models.py`.
 
 - `users`: Google-authenticated user records, roles, feature flags, account state, and timestamps.
 - `collection_items`: user-owned card records with card identity, price, image, grade, and quantity.
-- `pricing_catalog`: PriceCharting catalog rows with product identity, loose price, image URL, and refresh timestamp.
+- `pricing_catalog`: TCGCSV catalog rows with product identity, loose price, image URL, and refresh timestamp.
 
 ## Configuration
 

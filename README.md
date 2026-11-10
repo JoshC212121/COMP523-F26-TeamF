@@ -61,6 +61,8 @@ This README is the project hub. Detailed setup, architecture, operations, and co
 
 Open the app at `https://localhost:5173`. The API is available at `http://localhost:8000`, with Swagger docs at `http://localhost:8000/docs`.
 
+After dependencies are installed, `./scripts/dev.sh` starts Postgres, migrates, and runs both servers. Ctrl+C stops the API and frontend.
+
 For full local, Docker Compose, and dev container setup details, see [Getting Started](docs/getting-started.md).
 
 ## Google Cloud ADC (local Docker / Vertex AI)

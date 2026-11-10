@@ -197,6 +197,7 @@ describe("useAppraisal", () => {
     });
 
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:first");
+    expect(URL.revokeObjectURL).not.toHaveBeenCalledWith("blob:second");
 
     unmount();
 
@@ -289,5 +290,44 @@ describe("useAppraisal", () => {
     await waitFor(() => {
       expect(result.current.error).toBe("The scan request failed.");
     });
+  });
+
+  it("posts a multi-card photo to the batch endpoint", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      mockFetchResponse({
+        json: {
+          processed_at: "2026-11-06T00:00:00Z",
+          image_width: 800,
+          image_height: 600,
+          cards: [
+            {
+              index: 0,
+              box: [0, 0, 100, 140],
+              card: { name: "Pikachu", card_number: "58", language: "English" },
+              set_name: "Base Set",
+              pricing: 3,
+              image_url: "https://images.example/pikachu.jpg",
+            },
+          ],
+          warnings: [],
+        },
+      }) as never,
+    );
+
+    const { result } = renderHook(() => useAppraisal("token-123"));
+    act(() => {
+      result.current.setBatchMode(true);
+    });
+
+    await act(async () => {
+      result.current.handleFileDirect(new File(["cards"], "cards.jpg", { type: "image/jpeg" }));
+    });
+
+    await waitFor(() => {
+      expect(result.current.batchResult?.cards[0]?.card.name).toBe("Pikachu");
+    });
+    expect(result.current.result).toBeNull();
+    const [requestUrl] = vi.mocked(fetch).mock.calls[0];
+    expect(requestUrl).toBe("/api/scan/batch");
   });
 });
