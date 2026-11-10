@@ -22,6 +22,7 @@ Important values:
 - `PRICE_CHARTING`: PriceCharting CSV/API token.
 - `PRICING_CATALOG_REFRESH_SERVICE_ACCOUNT_EMAIL`: service account email expected in the Cloud Scheduler OIDC token.
 - `GEMINI_API_KEY`: Gemini API key for scan behavior.
+- `SCRYDEX_API_KEY` and `SCRYDEX_TEAM_ID`: Scrydex credentials for batch-scan prices and images. Both stay on the server.
 
 ## Frontend API Routing
 

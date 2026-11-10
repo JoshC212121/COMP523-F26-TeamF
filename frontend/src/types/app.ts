@@ -69,6 +69,36 @@ export type CardPricingMatchResponse = {
   results: CardPricingMatch[];
 };
 
+export type BatchCardOption = {
+  id: string;
+  name: string;
+  number?: string | null;
+  set_name: string;
+  pricing: number;
+  image_url: string;
+  language?: string | null;
+};
+
+export type BatchDetectedCard = {
+  index: number;
+  box: number[];
+  card: ScanResult["card"];
+  set_name?: string | null;
+  pricing: number;
+  image_url?: string | null;
+  scrydex_id?: string | null;
+  warning?: string | null;
+  matches?: BatchCardOption[] | null;
+};
+
+export type BatchScanResult = {
+  processed_at: string;
+  image_width: number;
+  image_height: number;
+  cards: BatchDetectedCard[];
+  warnings?: string[];
+};
+
 export type AuthUser = {
   id: string;
   email: string;

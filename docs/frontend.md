@@ -62,7 +62,10 @@ Key files:
 
 - `src/components/appraise/UploadPanel.tsx`
 - `src/components/appraise/LiveCameraPanel.tsx`
+- `src/components/appraise/BatchScanPanel.tsx`
 - `src/hooks/useAppraisal.ts`
+
+Turn on "Several cards in one photo" to send one picture through `POST /api/scan/batch`. The result draws a box around each card and can add the selected cards to the collection.
 
 ## Repository Pattern
 

@@ -1,6 +1,7 @@
-import { ChangeEvent, useEffect, useState } from "react";
+import { ChangeEvent, useEffect, useRef, useState } from "react";
 import { API_BASE_URL } from "../constants/api";
-import { ScanResult } from "../types/app";
+import { scanBatch } from "../repositories/scanRepository";
+import { BatchScanResult, ScanResult } from "../types/app";
 
 // Central hook for all card-scan state. Both the UploadPanel (file input) and
 // LiveCameraPanel (WebRTC capture) funnel their images through here so that
@@ -11,7 +12,12 @@ export function useAppraisal(authToken: string | null) {
   // modal can display the image. `previewUrl` is the in-flight preview shown
   // while uploading; it's cleared once the API responds.
   const [reportPreviewUrl, setReportPreviewUrl] = useState<string | null>(null);
+  // Updated before setState so the preview cleanup does not revoke the URL
+  // at the moment it is handed to the result modal.
+  const reportPreviewUrlRef = useRef<string | null>(null);
   const [result, setResult] = useState<ScanResult | null>(null);
+  const [batchMode, setBatchMode] = useState(false);
+  const [batchResult, setBatchResult] = useState<BatchScanResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -20,11 +26,11 @@ export function useAppraisal(authToken: string | null) {
   // modal is still referencing the same object URL.
   useEffect(() => {
     return () => {
-      if (previewUrl && previewUrl !== reportPreviewUrl) {
+      if (previewUrl && previewUrl !== reportPreviewUrlRef.current) {
         URL.revokeObjectURL(previewUrl);
       }
     };
-  }, [previewUrl, reportPreviewUrl]);
+  }, [previewUrl]);
 
   // Revoke the report preview blob when it changes (e.g. a new scan replaces
   // the previous one). This runs on cleanup, not on every render.
@@ -50,6 +56,7 @@ export function useAppraisal(authToken: string | null) {
     }
 
     setResult(null);
+    setBatchResult(null);
     setError(null);
     setPreviewUrl(nextPreview);
 
@@ -69,6 +76,7 @@ export function useAppraisal(authToken: string | null) {
     }
 
     setResult(null);
+    setBatchResult(null);
     setError(null);
     setPreviewUrl(nextPreview);
     void submitSelectedFile(file, nextPreview);
@@ -82,9 +90,6 @@ export function useAppraisal(authToken: string | null) {
     selectedFile: File,
     previewForReport: string | null,
   ) {
-    const formData = new FormData();
-    formData.append("image", selectedFile);
-
     setLoading(true);
     setError(null);
 
@@ -93,32 +98,42 @@ export function useAppraisal(authToken: string | null) {
         throw new Error("Authentication required for appraisal.");
       }
 
-      const response = await fetch(`${API_BASE_URL}/api/scan/scan`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-        },
-        body: formData,
-      });
+      if (batchMode) {
+        const payload = await scanBatch(authToken, selectedFile);
+        setResult(null);
+        setBatchResult(payload);
+      } else {
+        const formData = new FormData();
+        formData.append("image", selectedFile);
+        const response = await fetch(`${API_BASE_URL}/api/scan/scan`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: formData,
+        });
 
-      if (!response.ok) {
-        let message = `Scan failed with status ${response.status}`;
+        if (!response.ok) {
+          let message = `Scan failed with status ${response.status}`;
 
-        try {
-          const payload = (await response.json()) as { detail?: string };
-          if (payload.detail) {
-            message = payload.detail;
+          try {
+            const payload = (await response.json()) as { detail?: string };
+            if (payload.detail) {
+              message = payload.detail;
+            }
+          } catch {
+            // Keep the status-based fallback when the body is not JSON.
           }
-        } catch {
-          // Keep the status-based fallback when the body is not JSON.
+
+          throw new Error(message);
         }
 
-        throw new Error(message);
+        const payload = (await response.json()) as ScanResult;
+        setBatchResult(null);
+        setResult(payload);
       }
-
-      const payload = (await response.json()) as ScanResult;
-      setResult(payload);
       if (previewForReport) {
+        reportPreviewUrlRef.current = previewForReport;
         setReportPreviewUrl(previewForReport);
       }
       // Clear the in-flight preview now that we have a reportPreviewUrl.
@@ -137,13 +152,17 @@ export function useAppraisal(authToken: string | null) {
   // Wipes all scan state — called when the user closes the result modal or
   // switches context (e.g. starts a new search).
   function resetAppraisal() {
+    reportPreviewUrlRef.current = null;
     setResult(null);
+    setBatchResult(null);
     setError(null);
     setPreviewUrl(null);
     setReportPreviewUrl(null);
   }
 
   return {
+    batchMode,
+    batchResult,
     error,
     handleFileChange,   // For UploadPanel (<input type="file">)
     handleFileDirect,   // For LiveCameraPanel (canvas → File)
@@ -152,5 +171,6 @@ export function useAppraisal(authToken: string | null) {
     reportPreviewUrl,
     resetAppraisal,
     result,
+    setBatchMode,
   };
 }

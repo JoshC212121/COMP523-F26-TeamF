@@ -5,6 +5,8 @@ Use this guide when changing `scripts`.
 ## Current Scripts
 
 - `create_database.sh`: runs `python -m backend.scripts.create_database` through `uv`.
+- `dev.sh`: starts Postgres, applies migrations, then runs the API and frontend until Ctrl+C.
+- `postgres.sh`: sourced helper. Reuses Postgres on localhost:5432, or starts it with `docker compose` or `podman compose`.
 - `reset_database.sh`: runs `python -m backend.scripts.reset_database` through `uv`.
 - `run_qa.sh`: starts Postgres, waits for health, runs backend coverage, then frontend coverage.
 

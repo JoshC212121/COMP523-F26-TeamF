@@ -1,0 +1,207 @@
+"""Batch scan: detect cards, identify them in one Gemini call, price with Scrydex."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import time
+from datetime import datetime, timezone
+
+import httpx
+from dotenv import load_dotenv
+from fastapi import HTTPException, status
+from google import genai
+from google.genai import errors, types
+
+from ..models.card_model import CardIdentity
+from ..models.scan_result_model import (
+    BatchCardOptionModel,
+    BatchDetectedCardModel,
+    BatchScanResultModel,
+)
+from .card_detect_service import detect_cards
+from .scrydex_service import ScrydexAuthError, ScrydexLookup, lookup_card
+
+logger = logging.getLogger(__name__)
+
+GEMINI_MODEL = "gemini-3.1-flash-lite-preview"
+UNIDENTIFIED_NAMES = {"", "unknown", "unknown card"}
+
+
+async def identify_cards_from_image(image_bytes: bytes) -> BatchScanResultModel:
+    photo = detect_cards(image_bytes)
+    identities = await identify_crops([crop.jpeg for crop in photo.cards])
+
+    warnings: list[str] = []
+    if photo.fallback:
+        warnings.append("No separate cards were found, so the whole photo was used.")
+    if photo.truncated:
+        warnings.append("Only the first 12 cards were priced.")
+
+    detected: list[BatchDetectedCardModel] = []
+    auth_failed = False
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        for index, (crop, identity) in enumerate(zip(photo.cards, identities, strict=True)):
+            if _is_unidentified(identity):
+                lookup = ScrydexLookup(warning="This crop could not be identified.")
+            elif auth_failed:
+                lookup = ScrydexLookup(warning="Scrydex rejected the API key or team id.")
+            else:
+                try:
+                    lookup = await lookup_card(identity, crop.jpeg, client)
+                except ScrydexAuthError:
+                    auth_failed = True
+                    lookup = ScrydexLookup(
+                        warning="Scrydex rejected the API key or team id."
+                    )
+                except httpx.HTTPError:
+                    logger.warning("Scrydex request failed for card %s", index)
+                    lookup = ScrydexLookup(warning="Scrydex could not be reached.")
+
+            detected.append(_to_detected_card(index, list(crop.box), identity, lookup))
+
+    return BatchScanResultModel(
+        processed_at=datetime.now(timezone.utc),
+        image_width=photo.width,
+        image_height=photo.height,
+        cards=detected,
+        warnings=warnings,
+    )
+
+
+async def identify_crops(crops: list[bytes]) -> list[CardIdentity]:
+    return await asyncio.to_thread(_identify_sync, crops)
+
+
+def _identify_sync(crops: list[bytes]) -> list[CardIdentity]:
+    load_dotenv()
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The scan service is not configured.",
+        )
+
+    client = genai.Client(api_key=api_key)
+    parts = [types.Part.from_bytes(data=crop, mime_type="image/jpeg") for crop in crops]
+    prompt = (
+        f"These are {len(crops)} separate Pokemon card images, in order. "
+        "Return a JSON array with exactly one object per image, in the same order, "
+        "with: name (translated to English; no hyphen unless the name is Ho-Oh), "
+        "card_number (the printed collector number before the slash), "
+        "and language spelled out."
+    )
+    response = None
+    last_transport_error: Exception | None = None
+    for attempt in range(2):
+        try:
+            response = client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=[*parts, prompt],
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=list[CardIdentity],
+                    temperature=0.0,
+                    thinking_config={
+                        "thinking_budget": 0,
+                        "include_thoughts": False,
+                    },
+                ),
+            )
+            break
+        except errors.ServerError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="The scan service is temporarily down. Use search or try again later.",
+            ) from exc
+        except httpx.TransportError as exc:
+            last_transport_error = exc
+            logger.warning("Gemini request failed to connect (attempt %s)", attempt + 1)
+            if attempt == 0:
+                time.sleep(0.4)
+    if response is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The scan service could not be reached. Try again in a moment.",
+        ) from last_transport_error
+
+    if not response.text:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The scan service returned an empty result.",
+        )
+
+    identities = _parse_identities(response.text, len(crops))
+    while len(identities) < len(crops):
+        identities.append(CardIdentity(name="Unknown"))
+    return identities[: len(crops)]
+
+
+def _parse_identities(text: str, count: int) -> list[CardIdentity]:
+    try:
+        raw = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The scan service returned an unreadable result.",
+        ) from exc
+
+    if isinstance(raw, dict):
+        for key in ("cards", "items", "identities"):
+            if isinstance(raw.get(key), list):
+                raw = raw[key]
+                break
+        else:
+            raw = [raw]
+    if not isinstance(raw, list):
+        raw = [raw]
+
+    identities: list[CardIdentity] = []
+    for item in raw[:count]:
+        if not isinstance(item, dict):
+            identities.append(CardIdentity(name="Unknown"))
+            continue
+        raw_number = item.get("card_number") or item.get("card number")
+        parsed_number = str(raw_number).split("/")[0].strip() if raw_number else None
+        name = str(item.get("name") or "Unknown").strip() or "Unknown"
+        identities.append(
+            CardIdentity(
+                name=name,
+                card_number=parsed_number or None,
+                language=item.get("language"),
+            )
+        )
+    return identities
+
+
+def _is_unidentified(identity: CardIdentity) -> bool:
+    return identity.name.strip().lower() in UNIDENTIFIED_NAMES
+
+
+def _to_detected_card(
+    index: int,
+    box: list[float],
+    identity: CardIdentity,
+    lookup: ScrydexLookup,
+) -> BatchDetectedCardModel:
+    matches = None
+    if lookup.matches and len(lookup.matches) > 1:
+        matches = [BatchCardOptionModel(**match) for match in lookup.matches]
+
+    return BatchDetectedCardModel(
+        index=index,
+        box=box,
+        card=CardIdentity(
+            name=lookup.name or identity.name,
+            card_number=lookup.number or identity.card_number,
+            language=lookup.language or identity.language,
+        ),
+        set_name=lookup.set_name,
+        pricing=lookup.pricing,
+        image_url=lookup.image_url,
+        scrydex_id=lookup.scrydex_id,
+        warning=lookup.warning,
+        matches=matches,
+    )

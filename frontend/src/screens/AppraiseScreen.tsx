@@ -1,5 +1,6 @@
 import { MouseEvent, useEffect, useMemo, useState } from "react";
 import { API_BASE_URL } from "../constants/api";
+import { BatchScanPanel } from "../components/appraise/BatchScanPanel";
 import { ResultsColumn } from "../components/appraise/ResultsColumn";
 import { UploadPanel } from "../components/appraise/UploadPanel";
 import { LiveCameraPanel } from "../components/appraise/LiveCameraPanel";
@@ -25,6 +26,8 @@ export function AppraiseScreen({
 	onCollectionAdded,
 }: AppraiseScreenProps) {
 	const {
+		batchMode,
+		batchResult,
 		error,
 		handleFileChange,
 		handleFileDirect,
@@ -33,6 +36,7 @@ export function AppraiseScreen({
 		reportPreviewUrl,
 		resetAppraisal,
 		result,
+		setBatchMode,
 	} = useAppraisal(authToken);
 
 	const isMobile = useIsMobile();
@@ -259,6 +263,15 @@ export function AppraiseScreen({
 
 	return (
 		<section className="screen screen--appraise">
+			<label className="batch-toggle">
+				<input
+					checked={batchMode}
+					disabled={loading}
+					onChange={(event) => setBatchMode(event.target.checked)}
+					type="checkbox"
+				/>
+				<span>Several cards in one photo</span>
+			</label>
 			<div className="appraise-layout">
 				{isMobile ? (
 					// Mobile: live camera only, no toggle
@@ -283,6 +296,16 @@ export function AppraiseScreen({
 					/>
 				)}
 			</div>
+
+			{batchResult ? (
+				<BatchScanPanel
+					authToken={authToken}
+					onClose={resetAppraisal}
+					onCollectionAdded={onCollectionAdded}
+					previewUrl={reportPreviewUrl}
+					result={batchResult}
+				/>
+			) : null}
 
 			{/* Result modal — shared by both tabs and the text search flow.
 			    Rendered outside appraise-layout so it overlays the full screen. */}

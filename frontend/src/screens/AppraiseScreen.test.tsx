@@ -145,8 +145,11 @@ function defaultAppraisalMock() {
     loading: false,
     previewUrl: null,
     reportPreviewUrl: "/preview.png",
+    batchMode: false,
+    batchResult: null,
     resetAppraisal: vi.fn(),
     result: null,
+    setBatchMode: vi.fn(),
   };
 }
 
@@ -382,7 +385,7 @@ describe("AppraiseScreen", () => {
     render(<AppraiseScreen authToken="token-123" />);
     openSearchPage();
 
-    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Only show cards with images" }));
 
     expect(screen.getByText("Pikachu #25")).toBeInTheDocument();
     expect(screen.queryByText("Bulbasaur #44")).not.toBeInTheDocument();

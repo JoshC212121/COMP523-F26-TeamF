@@ -2524,3 +2524,86 @@ select option {
     font-size: 0.68rem;
   }
 }
+
+.batch-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  font-weight: 600;
+}
+
+.batch-photo {
+  position: relative;
+  width: 100%;
+}
+
+.batch-photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 16px;
+}
+
+.batch-photo__box {
+  position: absolute;
+  border: 3px solid #3ddc84;
+  border-radius: 6px;
+}
+
+.batch-photo__box span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 1.4rem;
+  padding: 0 4px;
+  background: #3ddc84;
+  color: #08110c;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.batch-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.batch-card {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 12px;
+  align-items: center;
+}
+
+.batch-card img,
+.batch-card__placeholder {
+  width: 72px;
+  height: 100px;
+  border-radius: 8px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.batch-card p {
+  margin: 2px 0;
+}
+
+.batch-card__include {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.batch-card select {
+  display: block;
+  margin-top: 4px;
+  max-width: 100%;
+}
+
+.batch-card__warning {
+  color: #e07a73;
+}

@@ -26,6 +26,7 @@ Fill in real values for secrets when needed:
 - `PRICE_CHARTING` for catalog refreshes.
 - `PRICING_CATALOG_REFRESH_SERVICE_ACCOUNT_EMAIL` for Cloud Scheduler OIDC refreshes.
 - `GEMINI_API_KEY` for Gemini-backed scan behavior.
+- `SCRYDEX_API_KEY` and `SCRYDEX_TEAM_ID` for batch-scan prices and card images.
 
 See [Operations](operations.md) for the full environment model and database switching details.
 
@@ -40,7 +41,17 @@ uv sync
 npm --prefix frontend install
 ```
 
-Start Postgres:
+Start Postgres, migrate, and run both servers:
+
+```bash
+./scripts/dev.sh
+```
+
+Ctrl+C stops the API and frontend. Postgres keeps running. Open `https://localhost:5173`.
+
+The script reuses Postgres when it is already listening on `localhost:5432`. Otherwise it starts the Compose service with `docker compose`, or with `podman compose` when Docker is not installed.
+
+To run the pieces separately, start Postgres:
 
 ```bash
 docker compose up -d postgres

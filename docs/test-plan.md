@@ -168,6 +168,7 @@ Backend oracles include:
 - `POST /api/scan` with a supported non-empty image file returns `200 OK` and a scan-result-shaped JSON payload.
 - `POST /api/scan` with an unsupported content type returns `415 Unsupported Media Type` with the message `Only JPEG, PNG, WebP, or HEIC images are supported.`
 - `POST /api/scan` with an empty supported image upload returns `400 Bad Request` with the message `Uploaded image is empty.`
+- `POST /api/scan/batch` with a supported photo returns one result per detected card, including set, Near Mint price, and image. An unsupported type returns `415`, an empty file returns `400`, and a photo over 12 MB returns `413`.
 - `GET /api/cards?query=charizard` returns `200 OK` and a JSON object with a `results` array when the search service returns matches.
 - `GET /api/cards` without a valid query returns FastAPI/Pydantic validation errors.
 - Collection routes return `403 Forbidden` for users without collector or admin roles.

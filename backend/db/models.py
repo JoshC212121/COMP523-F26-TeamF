@@ -74,3 +74,15 @@ class PricingCatalogTable(SQLModel, table=True):
         default_factory=lambda: datetime.now(timezone.utc),
         sa_column=Column(DateTime(timezone=True), nullable=False),
     )
+
+
+class ScrydexLookupCacheTable(SQLModel, table=True):
+    """Cached Scrydex card search so a repeat lookup does not spend another credit."""
+
+    __tablename__ = "scrydex_lookup_cache"
+
+    cache_key: str = Field(primary_key=True)
+    payload: dict = Field(sa_column=Column(JSON, nullable=False))
+    fetched_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )

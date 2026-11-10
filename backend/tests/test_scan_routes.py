@@ -83,3 +83,53 @@ async def test_scan_route_returns_service_unavailable_message(async_client: Asyn
     assert response.status_code == 503
     assert response.json()[
         "detail"] == "The scan service is temporarily down. Use search or try again later."
+
+
+@pytest.mark.asyncio
+async def test_batch_route_rejects_oversized_image(async_client: AsyncClient) -> None:
+    with patch("backend.api.scan_routes.MAX_BATCH_IMAGE_BYTES", 4):
+        response = await async_client.post(
+            "/api/scan/batch",
+            files={"image": ("cards.jpg", b"12345", "image/jpeg")},
+        )
+
+    assert response.status_code == 413
+    assert response.json()["detail"] == "That photo is too large. Use one under 12 MB."
+
+
+@pytest.mark.asyncio
+async def test_batch_route_returns_detected_cards(async_client: AsyncClient) -> None:
+    async def _mock_identify(image_bytes: bytes):
+        _ = image_bytes
+        return {
+            "processed_at": datetime(2026, 11, 6, 0, 0, 0, tzinfo=UTC),
+            "image_width": 1000,
+            "image_height": 800,
+            "cards": [
+                {
+                    "index": 0,
+                    "box": [10, 20, 110, 180],
+                    "card": {"name": "Pikachu", "card_number": "58", "language": "English"},
+                    "set_name": "Base Set",
+                    "pricing": 3.25,
+                    "image_url": "https://images.example/pikachu.jpg",
+                    "scrydex_id": "base1-58",
+                }
+            ],
+            "warnings": [],
+        }
+
+    with patch(
+        "backend.api.scan_routes.identify_cards_from_image",
+        new=MagicMock(side_effect=_mock_identify),
+    ):
+        response = await async_client.post(
+            "/api/scan/batch",
+            files={"image": ("cards.png", b"image-bytes", "image/png")},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["cards"][0]["card"]["name"] == "Pikachu"
+    assert body["cards"][0]["set_name"] == "Base Set"
+    assert body["image_width"] == 1000
