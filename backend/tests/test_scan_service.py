@@ -192,9 +192,39 @@ async def test_identify_card_from_image_translates_upstream_server_error_to_503(
         "backend.services.scan_service.genai.Client", return_value=client
     ), patch(
         "backend.services.scan_service.types.Part.from_bytes", return_value="part"
-    ):
+    ), patch("backend.services.scan_service.asyncio.sleep", new=AsyncMock()):
         with pytest.raises(HTTPException) as exc_info:
             await identify_card_from_image(b"image-bytes")
 
     assert exc_info.value.status_code == 503
     assert exc_info.value.detail == "The scan service is temporarily down. Use search or try again later."
+    assert client.models.generate_content.call_count == 3
+
+
+@pytest.mark.asyncio
+async def test_identify_card_from_image_retries_a_temporary_server_error() -> None:
+    response = MagicMock()
+    response.text = '{"name": "Pikachu", "card_number": "25", "language": "English"}'
+    client = MagicMock()
+    client.models.generate_content.side_effect = [
+        errors.ServerError(503, {"error": {"message": "temporarily unavailable"}}),
+        response,
+    ]
+
+    async def _mock_get_card_info(card):
+        _ = card
+        return 1.5, "Base Set", "https://example.com/cards/pikachu.jpg"
+
+    with patch("backend.services.scan_service.load_dotenv"), patch(
+        "backend.services.scan_service.genai.Client", return_value=client
+    ), patch(
+        "backend.services.scan_service.types.Part.from_bytes", return_value="part"
+    ), patch(
+        "backend.services.scan_service.get_all_card_info", new=AsyncMock(return_value=[])
+    ), patch(
+        "backend.services.scan_service.get_card_info", new=MagicMock(side_effect=_mock_get_card_info)
+    ), patch("backend.services.scan_service.asyncio.sleep", new=AsyncMock()):
+        result = await identify_card_from_image(b"image-bytes")
+
+    assert result.card.name == "Pikachu"
+    assert client.models.generate_content.call_count == 2

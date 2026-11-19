@@ -75,6 +75,22 @@ async def test_add_to_collection_success(
 
 
 @pytest.mark.asyncio
+async def test_collection_colors_returns_sampled_hex(async_client: AsyncClient) -> None:
+    async def _mock_accents(images):
+        assert images == ["https://images.pokemontcg.io/base1/4.png"]
+        return {"https://images.pokemontcg.io/base1/4.png": "#dc1e28"}
+
+    with patch("backend.api.collection_routes.accents_for_images", new=_mock_accents):
+        response = await async_client.post(
+            "/api/collection/colors",
+            json={"images": ["https://images.pokemontcg.io/base1/4.png"]},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"colors": {"https://images.pokemontcg.io/base1/4.png": "#dc1e28"}}
+
+
+@pytest.mark.asyncio
 async def test_add_to_collection_missing_required_field_returns_422(async_client: AsyncClient) -> None:
     response = await async_client.post(
         "/api/collection/add",

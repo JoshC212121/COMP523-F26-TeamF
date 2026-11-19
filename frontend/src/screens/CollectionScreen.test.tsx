@@ -47,7 +47,12 @@ describe("CollectionScreen", () => {
 
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Increase quantity" }));
-    fireEvent.click(screen.getByRole("button", { name: /Remove/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(onRemoveCard).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onRemoveCard).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove card" }));
 
     expect(onCardQuantityChange).toHaveBeenCalledWith("card-1", 2);
     expect(onRemoveCard).toHaveBeenCalledWith("card-1");
@@ -204,5 +209,31 @@ describe("CollectionScreen", () => {
     expect(screen.getAllByRole("button", { name: /Inspect/i })[0]).toHaveAccessibleName(
       "Inspect Abra",
     );
+  });
+
+  it("shows ten cards until the list is scrolled and can switch to list view", () => {
+    render(
+      <CollectionScreen
+        cards={Array.from({ length: 12 }, (_, index) => ({
+          id: `card-${index}`,
+          name: `Sample ${String(index + 1).padStart(2, "0")}`,
+          set: "Base",
+          number: String(index),
+          price: index,
+          image: "/card.png",
+          quantity: 1,
+        }))}
+        onCardQuantityChange={vi.fn()}
+        onRemoveCard={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Inspect Sample 01" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Inspect Sample 10" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Inspect Sample 11" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "List" }));
+    expect(screen.getByRole("button", { name: "Inspect Sample 01" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Inspect Sample 11" })).not.toBeInTheDocument();
   });
 });

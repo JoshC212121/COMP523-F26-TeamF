@@ -5,10 +5,6 @@ import { AppraiseScreen } from "./AppraiseScreen";
 const mockUseAppraisal = vi.fn();
 const mockUseIsMobile = vi.fn();
 
-vi.mock("../hooks/useAppraisal", () => ({
-  useAppraisal: (...args: unknown[]) => mockUseAppraisal(...args),
-}));
-
 vi.mock("../hooks/useIsMobile", () => ({
   useIsMobile: () => mockUseIsMobile(),
 }));
@@ -153,6 +149,12 @@ function defaultAppraisalMock() {
   };
 }
 
+function renderAppraise(authToken: string | null = "token-123") {
+  return render(
+    <AppraiseScreen appraisal={mockUseAppraisal()} authToken={authToken} />,
+  );
+}
+
 /** Click "Open upload search" to open the search-page modal with 2 results. */
 function openSearchPage() {
   fireEvent.click(screen.getByRole("button", { name: "Open upload search" }));
@@ -173,7 +175,7 @@ describe("AppraiseScreen", () => {
   });
 
   it("opens search-page results from the desktop upload flow and supports row selection", async () => {
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
 
     openSearchPage();
 
@@ -186,7 +188,7 @@ describe("AppraiseScreen", () => {
   it("renders the mobile camera branch", () => {
     mockUseIsMobile.mockReturnValue(true);
 
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
 
     expect(screen.getByRole("button", { name: "Open camera search" })).toBeInTheDocument();
   });
@@ -197,7 +199,7 @@ describe("AppraiseScreen", () => {
       result: charizardResult,
     });
 
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
 
     expect(screen.getByText("Derived result: Charizard")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
@@ -205,7 +207,7 @@ describe("AppraiseScreen", () => {
 
   it("closes the report modal when Close is clicked", () => {
     mockUseAppraisal.mockReturnValue({ ...defaultAppraisalMock(), result: charizardResult });
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
 
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -215,7 +217,7 @@ describe("AppraiseScreen", () => {
 
   it("closes the report modal when the backdrop is clicked", () => {
     mockUseAppraisal.mockReturnValue({ ...defaultAppraisalMock(), result: charizardResult });
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
 
     fireEvent.click(screen.getByRole("dialog"));
 
@@ -224,7 +226,7 @@ describe("AppraiseScreen", () => {
 
   it("does not close the report modal when the inner panel is clicked", () => {
     mockUseAppraisal.mockReturnValue({ ...defaultAppraisalMock(), result: charizardResult });
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
 
     fireEvent.click(screen.getByText("Derived result: Charizard"));
 
@@ -245,7 +247,7 @@ describe("AppraiseScreen", () => {
       },
     });
 
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
 
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.queryByText("Derived result: Charizard")).not.toBeInTheDocument();
@@ -254,7 +256,7 @@ describe("AppraiseScreen", () => {
   });
 
   it("closes the search page when Close is clicked", () => {
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
     openSearchPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
@@ -263,7 +265,7 @@ describe("AppraiseScreen", () => {
   });
 
   it("closes the search page when the backdrop is clicked", () => {
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
     openSearchPage();
 
     fireEvent.click(screen.getByRole("dialog"));
@@ -272,7 +274,7 @@ describe("AppraiseScreen", () => {
   });
 
   it("navigates back from the report to the search page", async () => {
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
     await openReportViaSearchPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -299,7 +301,7 @@ describe("AppraiseScreen", () => {
       }),
     } as Response);
 
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
     await openReportViaSearchPage();
     fireEvent.click(screen.getByRole("button", { name: "Search page" }));
 
@@ -312,7 +314,7 @@ describe("AppraiseScreen", () => {
       new Promise<Response>((res) => { resolveFetch = res; }),
     );
 
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
     await openReportViaSearchPage();
     fireEvent.click(screen.getByRole("button", { name: "Search page" }));
 
@@ -327,7 +329,7 @@ describe("AppraiseScreen", () => {
   });
 
   it("shows an error when Search page is opened without an auth token", async () => {
-    render(<AppraiseScreen authToken={null} />);
+    renderAppraise(null);
     await openReportViaSearchPage();
     fireEvent.click(screen.getByRole("button", { name: "Search page" }));
 
@@ -339,7 +341,7 @@ describe("AppraiseScreen", () => {
   it("shows an error when the search page fetch returns a non-ok response", async () => {
     vi.mocked(fetch).mockResolvedValueOnce({ ok: false } as Response);
 
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
     await openReportViaSearchPage();
     fireEvent.click(screen.getByRole("button", { name: "Search page" }));
 
@@ -349,7 +351,7 @@ describe("AppraiseScreen", () => {
   it("shows an error when the search page fetch throws a network error", async () => {
     vi.mocked(fetch).mockRejectedValueOnce(new Error("Network error"));
 
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
     await openReportViaSearchPage();
     fireEvent.click(screen.getByRole("button", { name: "Search page" }));
 
@@ -357,7 +359,7 @@ describe("AppraiseScreen", () => {
   });
 
   it("filters search page results by text input", () => {
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
     openSearchPage();
 
     expect(screen.getByText("Pikachu #25")).toBeInTheDocument();
@@ -372,7 +374,7 @@ describe("AppraiseScreen", () => {
   });
 
   it("filters search page results by set dropdown", () => {
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
     openSearchPage();
 
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "Jungle" } });
@@ -382,7 +384,7 @@ describe("AppraiseScreen", () => {
   });
 
   it("filters search page results to only cards with images", () => {
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
     openSearchPage();
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Only show cards with images" }));
@@ -392,7 +394,7 @@ describe("AppraiseScreen", () => {
   });
 
   it("cycles price sort through none → asc → desc → asc on repeated clicks", () => {
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
     openSearchPage();
 
     const sortBtn = screen.getByRole("button", { name: /Price/ });
@@ -422,7 +424,7 @@ describe("AppraiseScreen", () => {
       json: async () => ({ results: manyResults }),
     } as Response);
 
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
     await openReportViaSearchPage();
     fireEvent.click(screen.getByRole("button", { name: "Search page" }));
 
@@ -441,7 +443,7 @@ describe("AppraiseScreen", () => {
   });
 
   it("uses the fallback image for search results with blank image URLs", () => {
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
     openSearchPage();
 
     const pikachuImg = screen
@@ -457,7 +459,7 @@ describe("AppraiseScreen", () => {
 
   it("detects non-English language from mobile camera result console name", async () => {
     mockUseIsMobile.mockReturnValue(true);
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
 
     fireEvent.click(screen.getByRole("button", { name: "Open camera search" }));
 
@@ -467,7 +469,7 @@ describe("AppraiseScreen", () => {
   it("shows a generic error when the search page fetch throws a non-Error value", async () => {
     vi.mocked(fetch).mockRejectedValueOnce("oops");
 
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
     await openReportViaSearchPage();
     fireEvent.click(screen.getByRole("button", { name: "Search page" }));
 
@@ -477,7 +479,7 @@ describe("AppraiseScreen", () => {
   });
 
   it("resets text filter page to 1 when input changes", () => {
-    render(<AppraiseScreen authToken="token-123" />);
+    renderAppraise();
     openSearchPage();
 
     expect(screen.getByText("Page 1 of 1")).toBeInTheDocument();

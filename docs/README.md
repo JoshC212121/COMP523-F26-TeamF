@@ -19,6 +19,10 @@ Use this directory as the project handbook. The root README stays concise; the f
 - [Database](database.md) - Postgres, SQLModel tables, Alembic migrations, seed data, and reset workflows.
 - [Operations](operations.md) - environment precedence, database switching, PriceCharting sync, deploy-time environment, and dev operations.
 
+## Planned Work
+
+- [Planned tasks](planned-tasks.md) - collection layout, appraisal retention, removal confirmation, and wider batch-scan crops.
+
 ## Product Context
 
 The files in [context](context/README.md) capture project intent and historical planning. Treat them as background and roadmap context, while the implementation docs above describe the current repo.

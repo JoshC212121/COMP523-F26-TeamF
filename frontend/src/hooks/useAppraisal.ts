@@ -1,7 +1,9 @@
-import { ChangeEvent, useEffect, useRef, useState } from "react";
+import { ChangeEvent, useCallback, useEffect, useRef, useState } from "react";
 import { API_BASE_URL } from "../constants/api";
 import { scanBatch } from "../repositories/scanRepository";
 import { BatchScanResult, ScanResult } from "../types/app";
+
+export type AppraisalController = ReturnType<typeof useAppraisal>;
 
 // Central hook for all card-scan state. Both the UploadPanel (file input) and
 // LiveCameraPanel (WebRTC capture) funnel their images through here so that
@@ -149,16 +151,16 @@ export function useAppraisal(authToken: string | null) {
     }
   }
 
-  // Wipes all scan state — called when the user closes the result modal or
-  // switches context (e.g. starts a new search).
-  function resetAppraisal() {
+  // Wipes the scan result. Navigation between pages does not call this.
+  // A reload drops the state because it lives only in memory.
+  const resetAppraisal = useCallback(() => {
     reportPreviewUrlRef.current = null;
     setResult(null);
     setBatchResult(null);
     setError(null);
     setPreviewUrl(null);
     setReportPreviewUrl(null);
-  }
+  }, []);
 
   return {
     batchMode,

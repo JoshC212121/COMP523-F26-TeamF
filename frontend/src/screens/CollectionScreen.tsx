@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ScreenHeader } from "../components/common/ScreenHeader";
 import { CollectionGrid } from "../components/collection/CollectionGrid";
+import { CollectionList } from "../components/collection/CollectionList";
 import { CollectionStats } from "../components/collection/CollectionStats";
 import { CollectionSearch } from "../components/collection/CollectionSearch";
 import { CollectionSelectionPanel } from "../components/appraise/CollectionSelectionPanel";
+import { useCollectionAccents } from "../hooks/useCollectionAccents";
 import { CollectionCard } from "../types/app";
 
 type CollectionSort =
@@ -14,20 +16,29 @@ type CollectionSort =
   | "copies-desc"
   | "copies-asc";
 
+const COLLECTION_PAGE_SIZE = 10;
+
+type CollectionLayout = "grid" | "list";
+
 type CollectionScreenProps = {
   cards: CollectionCard[];
+  authToken?: string | null;
   onCardQuantityChange: (cardId: string, nextQuantity: number) => void;
   onRemoveCard: (cardId: string) => void;
 };
 
 export function CollectionScreen({
   cards,
+  authToken = null,
   onCardQuantityChange,
   onRemoveCard,
 }: CollectionScreenProps) {
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<CollectionSort>("name");
+  const [layout, setLayout] = useState<CollectionLayout>("grid");
+  const [visibleCount, setVisibleCount] = useState(COLLECTION_PAGE_SIZE);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
   const activeCard = useMemo(
     () => cards.find((card) => card.id === activeCardId) ?? null,
     [activeCardId, cards],
@@ -86,6 +97,32 @@ export function CollectionScreen({
   }, [filteredCards, sortBy]);
 
   useEffect(() => {
+    setVisibleCount(COLLECTION_PAGE_SIZE);
+  }, [sortedCards]);
+
+  const shownCards = sortedCards.slice(0, visibleCount);
+  const hasMoreCards = visibleCount < sortedCards.length;
+  const accents = useCollectionAccents(
+    authToken,
+    shownCards.map((card) => card.image),
+  );
+
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (!node || !hasMoreCards || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        setVisibleCount((count) => count + COLLECTION_PAGE_SIZE);
+      }
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMoreCards, shownCards.length]);
+
+  useEffect(() => {
     if (activeCardId && !activeCard) {
       setActiveCardId(null);
     }
@@ -114,11 +151,39 @@ export function CollectionScreen({
       />
 
       <CollectionStats cards={sortedCards} />
-      {sortedCards.length ? (
-        <CollectionGrid
-          cards={sortedCards}
-          onSelectCard={(card) => setActiveCardId(card.id)}
-        />
+      <div className="collection-view-toggle" role="group" aria-label="Collection layout">
+        <button
+          aria-pressed={layout === "grid"}
+          onClick={() => setLayout("grid")}
+          type="button"
+        >
+          Grid
+        </button>
+        <button
+          aria-pressed={layout === "list"}
+          onClick={() => setLayout("list")}
+          type="button"
+        >
+          List
+        </button>
+      </div>
+      {shownCards.length ? (
+        <>
+          {layout === "grid" ? (
+            <CollectionGrid
+              accents={accents}
+              cards={shownCards}
+              onSelectCard={(card) => setActiveCardId(card.id)}
+            />
+          ) : (
+            <CollectionList
+              accents={accents}
+              cards={shownCards}
+              onSelectCard={(card) => setActiveCardId(card.id)}
+            />
+          )}
+          {hasMoreCards ? <div ref={sentinelRef} className="collection-sentinel" /> : null}
+        </>
       ) : (
         <p className="collection-empty">
           No cards matched “{search.trim()}”.

@@ -94,8 +94,8 @@ def _identify_sync(crops: list[bytes]) -> list[CardIdentity]:
         "and language spelled out."
     )
     response = None
-    last_transport_error: Exception | None = None
-    for attempt in range(2):
+    last_error: Exception | None = None
+    for attempt in range(3):
         try:
             response = client.models.generate_content(
                 model=GEMINI_MODEL,
@@ -111,21 +111,25 @@ def _identify_sync(crops: list[bytes]) -> list[CardIdentity]:
                 ),
             )
             break
-        except errors.ServerError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="The scan service is temporarily down. Use search or try again later.",
-            ) from exc
-        except httpx.TransportError as exc:
-            last_transport_error = exc
-            logger.warning("Gemini request failed to connect (attempt %s)", attempt + 1)
-            if attempt == 0:
+        except (errors.ServerError, httpx.TransportError) as exc:
+            last_error = exc
+            logger.warning(
+                "Gemini batch scan failed (attempt %s/3): %s",
+                attempt + 1,
+                exc,
+            )
+            if attempt < 2:
                 time.sleep(0.4)
     if response is None:
+        detail = (
+            "The scan service is temporarily down. Use search or try again later."
+            if isinstance(last_error, errors.ServerError)
+            else "The scan service could not be reached. Try again in a moment."
+        )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The scan service could not be reached. Try again in a moment.",
-        ) from last_transport_error
+            detail=detail,
+        ) from last_error
 
     if not response.text:
         raise HTTPException(

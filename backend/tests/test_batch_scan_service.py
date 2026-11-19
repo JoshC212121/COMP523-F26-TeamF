@@ -111,11 +111,38 @@ async def test_identify_crops_maps_server_error_to_unavailable() -> None:
         "backend.services.batch_scan_service.genai.Client", return_value=client
     ), patch(
         "backend.services.batch_scan_service.types.Part.from_bytes", return_value="part"
-    ):
+    ), patch("backend.services.batch_scan_service.time.sleep"):
         with pytest.raises(HTTPException) as caught:
             await identify_crops([b"one"])
 
     assert caught.value.status_code == 503
+    assert caught.value.detail == "The scan service is temporarily down. Use search or try again later."
+    assert client.models.generate_content.call_count == 3
+
+
+@pytest.mark.asyncio
+async def test_identify_crops_retries_a_temporary_server_error() -> None:
+    from google.genai import errors
+
+    response = MagicMock()
+    response.text = '[{"name": "Pikachu", "card_number": "58", "language": "English"}]'
+    client = MagicMock()
+    client.models.generate_content.side_effect = [
+        errors.ServerError(503, {"error": {"message": "temporarily unavailable"}}),
+        response,
+    ]
+
+    with patch("backend.services.batch_scan_service.load_dotenv"), patch.dict(
+        "os.environ", {"GEMINI_API_KEY": "test-key"}
+    ), patch(
+        "backend.services.batch_scan_service.genai.Client", return_value=client
+    ), patch(
+        "backend.services.batch_scan_service.types.Part.from_bytes", return_value="part"
+    ), patch("backend.services.batch_scan_service.time.sleep"):
+        identities = await identify_crops([b"one"])
+
+    assert identities[0].name == "Pikachu"
+    assert client.models.generate_content.call_count == 2
 
 
 @pytest.mark.asyncio
@@ -158,4 +185,4 @@ async def test_identify_crops_reports_unreachable_after_connection_retries() -> 
 
     assert caught.value.status_code == 503
     assert caught.value.detail == "The scan service could not be reached. Try again in a moment."
-    assert client.models.generate_content.call_count == 2
+    assert client.models.generate_content.call_count == 3

@@ -56,6 +56,7 @@ img {
   --bg-elevated: rgba(14, 14, 22, 0.88);
   --bg-soft: rgba(255, 255, 255, 0.04);
   --bg-soft-strong: rgba(255, 255, 255, 0.08);
+  --collection-well: #242433;
   --border: rgba(255, 255, 255, 0.12);
   --text: #fafafa;
   --text-muted: rgba(255, 255, 255, 0.62);
@@ -81,6 +82,7 @@ img {
   --bg-elevated: rgba(255, 255, 255, 0.92);
   --bg-soft: #f7f6f2;
   --bg-soft-strong: #efede7;
+  --collection-well: #e3e0d8;
   --border: rgba(24, 24, 27, 0.08);
   --text: #18181b;
   --text-muted: rgba(39, 39, 42, 0.68);
@@ -1044,6 +1046,66 @@ img {
 .collection-empty {
   margin: 18px 0;
   color: var(--text-muted);
+}
+
+.collection-view-toggle {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+
+.collection-view-toggle button {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 8px 14px;
+}
+
+.collection-view-toggle button[aria-pressed="true"] {
+  background: var(--collection-well);
+  color: var(--text);
+}
+
+.collection-list {
+  display: grid;
+  gap: 10px;
+}
+
+.collection-list__row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1.4fr) minmax(0, 1fr) auto auto;
+  gap: 16px;
+  align-items: center;
+  padding: 12px;
+}
+
+.collection-list__thumb {
+  width: 56px;
+  height: 78px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--collection-well);
+}
+
+.collection-list__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.collection-list__name {
+  display: grid;
+  gap: 4px;
+}
+
+.collection-list__name span,
+.collection-list__row > span {
+  color: var(--text-muted);
+}
+
+.collection-sentinel {
+  height: 1px;
 }
 
 .upload-status {
@@ -2024,7 +2086,7 @@ select option {
 }
 
 .collection-card {
-  padding: 0;
+  padding: 12px 12px 0;
   overflow: hidden;
 }
 
@@ -2047,7 +2109,7 @@ select option {
   position: relative;
   aspect-ratio: 5 / 7;
   min-height: 180px;
-  background: var(--bg-soft);
+  background: var(--collection-well);
 }
 
 .collection-card__image img {
@@ -2083,6 +2145,8 @@ select option {
 
 .collection-card__body {
   padding: 16px;
+  background: var(--bg);
+  margin: 12px -12px 0;
 }
 
 .collection-card__body p {
@@ -2467,6 +2531,10 @@ select option {
     flex-direction: column;
     align-items: stretch;
     gap: 12px;
+  }
+
+  .collection-list__row {
+    grid-template-columns: 56px minmax(0, 1fr);
   }
 
   .collection-search .search-field {

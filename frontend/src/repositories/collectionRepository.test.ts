@@ -153,6 +153,28 @@ describe("collectionRepository", () => {
     });
   });
 
+  it("posts image urls and returns sampled colors", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      mockFetchResponse({
+        json: { colors: { "https://images.pokemontcg.io/base1/4.png": "#dc1e28" } },
+      }) as never,
+    );
+
+    const colors = await repository.getCardColors("token-123", [
+      "https://images.pokemontcg.io/base1/4.png",
+    ]);
+
+    expect(fetch).toHaveBeenCalledWith("/api/collection/colors", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer token-123",
+      },
+      body: JSON.stringify({ images: ["https://images.pokemontcg.io/base1/4.png"] }),
+    });
+    expect(colors).toEqual({ "https://images.pokemontcg.io/base1/4.png": "#dc1e28" });
+  });
+
   it("throws when card removal fails", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       mockFetchResponse({ ok: false, status: 500, json: {} }) as never,
