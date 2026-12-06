@@ -10,6 +10,7 @@ from fastapi import HTTPException
 
 from backend.models.card_model import CardIdentity
 from backend.services.batch_scan_service import (
+    _parse_identities,
     identify_cards_from_image,
     identify_crops,
     identify_single_crop,
@@ -258,3 +259,211 @@ async def test_identify_single_crop_prices_the_adjusted_image() -> None:
     assert card.set_name == "Paldea Evolved"
     assert card.pricing == 0.2
     assert card.scrydex_id == "sv3-16"
+
+
+def _gemini_client(text: str | None) -> MagicMock:
+    response = MagicMock()
+    response.text = text
+    client = MagicMock()
+    client.models.generate_content.return_value = response
+    return client
+
+
+async def _identify_with_gemini_text(text: str | None, crop_count: int = 1):
+    with patch("backend.services.batch_scan_service.load_dotenv"), patch.dict(
+        "os.environ", {"GEMINI_API_KEY": "test-key"}
+    ), patch(
+        "backend.services.batch_scan_service.genai.Client", return_value=_gemini_client(text)
+    ), patch(
+        "backend.services.batch_scan_service.types.Part.from_bytes", return_value="part"
+    ):
+        return await identify_crops([b"crop"] * crop_count)
+
+
+def _photo_with_crops(count: int, *, truncated: bool = False) -> DetectedPhoto:
+    return DetectedPhoto(
+        width=1000,
+        height=800,
+        cards=[
+            DetectedCrop(box=(index, index, index + 10, index + 10), fit=0.9, jpeg=bytes([index]))
+            for index in range(count)
+        ],
+        truncated=truncated,
+    )
+
+
+@pytest.mark.asyncio
+async def test_identify_crops_reports_missing_api_key_as_unavailable() -> None:
+    with patch("backend.services.batch_scan_service.load_dotenv"), patch.dict(
+        "os.environ", {"GEMINI_API_KEY": ""}
+    ):
+        with pytest.raises(HTTPException) as caught:
+            await identify_crops([b"one"])
+
+    assert caught.value.status_code == 503
+    assert caught.value.detail == "The scan service is not configured."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("text", "detail"),
+    [
+        ("", "The scan service returned an empty result."),
+        ("not json", "The scan service returned an unreadable result."),
+    ],
+    ids=["empty-response", "invalid-json"],
+)
+async def test_identify_crops_reports_bad_gemini_responses_as_bad_gateway(
+    text: str, detail: str
+) -> None:
+    with pytest.raises(HTTPException) as caught:
+        await _identify_with_gemini_text(text)
+
+    assert caught.value.status_code == 502
+    assert caught.value.detail == detail
+
+
+@pytest.mark.asyncio
+async def test_identify_crops_drops_extra_results_beyond_the_crop_count() -> None:
+    identities = await _identify_with_gemini_text(
+        '[{"name": "Pikachu"}, {"name": "Raichu"}, {"name": "Pichu"}]', crop_count=2
+    )
+
+    assert [identity.name for identity in identities] == ["Pikachu", "Raichu"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected_names"),
+    [
+        ('{"cards": [{"name": "Pikachu"}, {"name": "Eevee"}]}', ["Pikachu", "Eevee"]),
+        ('{"items": [{"name": "Pikachu"}]}', ["Pikachu"]),
+        ('{"name": "Mew"}', ["Mew"]),
+        ('["not an object", {"name": "Eevee"}]', ["Unknown", "Eevee"]),
+        ('[{"name": "   "}, {"card_number": "4"}]', ["Unknown", "Unknown"]),
+        ('"Pikachu"', ["Unknown"]),
+    ],
+    ids=[
+        "wrapped-in-cards",
+        "wrapped-in-items",
+        "single-object",
+        "non-object-item",
+        "blank-names",
+        "bare-value",
+    ],
+)
+def test_parse_identities_accepts_the_shapes_gemini_returns(
+    raw: str, expected_names: list[str]
+) -> None:
+    identities = _parse_identities(raw, count=5)
+
+    assert [identity.name for identity in identities] == expected_names
+
+
+@pytest.mark.parametrize(
+    ("item", "expected_number"),
+    [
+        ('{"name": "Pikachu", "card_number": "025/165"}', "025"),
+        ('{"name": "Pikachu", "card number": "58/102"}', "58"),
+        ('{"name": "Pikachu", "card_number": 58}', "58"),
+        ('{"name": "Pikachu", "card_number": ""}', None),
+        ('{"name": "Pikachu"}', None),
+    ],
+    ids=["with-set-total", "spaced-key", "integer", "empty", "missing"],
+)
+def test_parse_identities_reads_the_collector_number(
+    item: str, expected_number: str | None
+) -> None:
+    identities = _parse_identities(f"[{item}]", count=1)
+
+    assert identities[0].card_number == expected_number
+
+
+@pytest.mark.asyncio
+async def test_identify_cards_warns_when_cards_were_dropped() -> None:
+    with patch(
+        "backend.services.batch_scan_service.detect_cards",
+        return_value=_photo_with_crops(1, truncated=True),
+    ), patch(
+        "backend.services.batch_scan_service.identify_crops",
+        new=AsyncMock(return_value=[CardIdentity(name="Unknown")]),
+    ):
+        result = await identify_cards_from_image(b"photo")
+
+    assert result.warnings == ["Only the first 12 cards were priced."]
+
+
+@pytest.mark.asyncio
+async def test_identify_cards_keeps_pricing_other_cards_after_a_network_error() -> None:
+    async def _lookup(identity: CardIdentity, crop: bytes, client) -> ScrydexLookup:
+        _ = crop, client
+        if identity.name == "Pikachu":
+            raise httpx.ConnectError("timed out")
+        return ScrydexLookup(name=identity.name, set_name="Jungle", pricing=2.5)
+
+    with patch(
+        "backend.services.batch_scan_service.detect_cards", return_value=_photo_with_crops(2)
+    ), patch(
+        "backend.services.batch_scan_service.identify_crops",
+        new=AsyncMock(
+            return_value=[CardIdentity(name="Pikachu"), CardIdentity(name="Jigglypuff")]
+        ),
+    ), patch(
+        "backend.services.batch_scan_service.lookup_card", new=AsyncMock(side_effect=_lookup)
+    ) as lookup:
+        result = await identify_cards_from_image(b"photo")
+
+    assert lookup.await_count == 2
+    assert result.cards[0].warning == "Scrydex could not be reached."
+    assert result.cards[0].pricing == 0.0
+    assert result.cards[1].warning is None
+    assert result.cards[1].pricing == 2.5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["unknown card", "  UNKNOWN  ", ""])
+async def test_identify_cards_skips_scrydex_for_every_unknown_spelling(name: str) -> None:
+    with patch(
+        "backend.services.batch_scan_service.detect_cards", return_value=_photo_with_crops(1)
+    ), patch(
+        "backend.services.batch_scan_service.identify_crops",
+        new=AsyncMock(return_value=[CardIdentity(name=name)]),
+    ), patch(
+        "backend.services.batch_scan_service.lookup_card", new=AsyncMock()
+    ) as lookup:
+        result = await identify_cards_from_image(b"photo")
+
+    lookup.assert_not_awaited()
+    assert result.cards[0].warning == "This crop could not be identified."
+
+
+@pytest.mark.asyncio
+async def test_identify_cards_prefers_scrydex_details_and_lists_multiple_printings() -> None:
+    printings = [
+        {"id": "base1-58", "name": "Pikachu", "number": "58", "set_name": "Base Set", "pricing": 3.0},
+        {"id": "base2-60", "name": "Pikachu", "number": "60", "set_name": "Jungle", "pricing": 1.5},
+    ]
+    lookups = [
+        ScrydexLookup(name="Pikachu", number="58", set_name="Base Set", pricing=3.0, matches=printings),
+        ScrydexLookup(name="Eevee", number="51", set_name="Jungle", pricing=1.0, matches=printings[:1]),
+    ]
+
+    with patch(
+        "backend.services.batch_scan_service.detect_cards", return_value=_photo_with_crops(2)
+    ), patch(
+        "backend.services.batch_scan_service.identify_crops",
+        new=AsyncMock(
+            return_value=[
+                CardIdentity(name="Pikachu Holo", card_number="58"),
+                CardIdentity(name="Eevee", card_number="51", language="English"),
+            ]
+        ),
+    ), patch(
+        "backend.services.batch_scan_service.lookup_card", new=AsyncMock(side_effect=lookups)
+    ):
+        result = await identify_cards_from_image(b"photo")
+
+    assert result.cards[0].card.name == "Pikachu"
+    assert [match.id for match in result.cards[0].matches] == ["base1-58", "base2-60"]
+    assert result.cards[1].matches is None
+    assert result.cards[1].card.language == "English"
+    assert [card.index for card in result.cards] == [0, 1]
