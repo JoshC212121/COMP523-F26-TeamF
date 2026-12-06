@@ -6,7 +6,6 @@ import asyncio
 import json
 import logging
 import os
-import time
 from datetime import datetime, timezone
 
 import cv2
@@ -28,8 +27,25 @@ from .scrydex_service import ScrydexAuthError, ScrydexLookup, lookup_card
 
 logger = logging.getLogger(__name__)
 
-GEMINI_MODEL = "gemini-3.1-flash-lite-preview"
+GEMINI_BATCH_MODELS = (
+    "gemini-flash-lite-latest",
+    "gemini-3.5-flash",
+)
 UNIDENTIFIED_NAMES = {"", "unknown", "unknown card"}
+
+
+def _batch_config(use_thinking: bool) -> types.GenerateContentConfig:
+    settings = {
+        "response_mime_type": "application/json",
+        "response_schema": list[CardIdentity],
+        "temperature": 0.0,
+    }
+    if use_thinking:
+        settings["thinking_config"] = {
+            "thinking_budget": 0,
+            "include_thoughts": False,
+        }
+    return types.GenerateContentConfig(**settings)
 
 
 async def identify_cards_from_image(image_bytes: bytes) -> BatchScanResultModel:
@@ -127,36 +143,36 @@ def _identify_sync(crops: list[bytes]) -> list[CardIdentity]:
     )
     response = None
     last_error: Exception | None = None
-    for attempt in range(3):
+    for model in GEMINI_BATCH_MODELS:
+        use_thinking = model != "gemini-flash-lite-latest"
         try:
             response = client.models.generate_content(
-                model=GEMINI_MODEL,
+                model=model,
                 contents=[*parts, prompt],
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    response_schema=list[CardIdentity],
-                    temperature=0.0,
-                    thinking_config={
-                        "thinking_budget": 0,
-                        "include_thoughts": False,
-                    },
-                ),
+                config=_batch_config(use_thinking),
             )
             break
+        except errors.ClientError as exc:
+            last_error = exc
+            if use_thinking and exc.code == 400:
+                try:
+                    response = client.models.generate_content(
+                        model=model,
+                        contents=[*parts, prompt],
+                        config=_batch_config(False),
+                    )
+                    break
+                except (errors.ClientError, errors.ServerError, httpx.TransportError) as retry_exc:
+                    last_error = retry_exc
+            logger.warning("Gemini batch model %s rejected the scan: %s", model, exc)
         except (errors.ServerError, httpx.TransportError) as exc:
             last_error = exc
-            logger.warning(
-                "Gemini batch scan failed (attempt %s/3): %s",
-                attempt + 1,
-                exc,
-            )
-            if attempt < 2:
-                time.sleep(0.4)
+            logger.warning("Gemini batch model %s failed: %s", model, exc)
     if response is None:
         detail = (
-            "The scan service is temporarily down. Use search or try again later."
-            if isinstance(last_error, errors.ServerError)
-            else "The scan service could not be reached. Try again in a moment."
+            "The scan service could not be reached. Try again in a moment."
+            if isinstance(last_error, httpx.TransportError)
+            else "The scan service is temporarily down. Use search or try again later."
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
