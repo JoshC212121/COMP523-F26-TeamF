@@ -1,4 +1,5 @@
 import { PointerEvent, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { CardCorrectionSearch } from "./CardCorrectionSearch";
 import { getCollectionRepository } from "../../repositories/collectionRepository";
 import { identifyCrop } from "../../repositories/scanRepository";
@@ -71,6 +72,7 @@ export function BatchScanPanel({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedCount, setSavedCount] = useState<number | null>(null);
+  const [printingIndex, setPrintingIndex] = useState<number | null>(null);
   const photoRef = useRef<HTMLDivElement | null>(null);
   const nextIndexRef = useRef(0);
   const dragRef = useRef<{
@@ -91,6 +93,7 @@ export function BatchScanPanel({
 
   useEffect(() => {
     setAddedCards([]);
+    setPrintingIndex(null);
     nextIndexRef.current = result.cards.reduce((max, card) => Math.max(max, card.index), -1) + 1;
   }, [result]);
 
@@ -112,6 +115,16 @@ export function BatchScanPanel({
 
   function choiceForCard(card: BatchDetectedCard) {
     return corrections[card.index] ?? choiceFor(card, selectedIds[card.index]);
+  }
+
+  function choosePrinting(index: number, optionId: string) {
+    setCorrections((current) => {
+      const next = { ...current };
+      delete next[index];
+      return next;
+    });
+    setSelectedIds((current) => ({ ...current, [index]: optionId }));
+    setPrintingIndex(null);
   }
 
   function cardIncluded(card: BatchDetectedCard) {
@@ -302,7 +315,12 @@ export function BatchScanPanel({
     }
   }
 
+  const printingCard = printingIndex === null ? null : cards.find((card) => card.index === printingIndex) ?? null;
+  const printingMatches = printingCard?.matches ?? [];
+  const printingChoice = printingCard ? choiceForCard(printingCard) : undefined;
+
   return (
+    <>
     <div
       aria-modal="true"
       className="report-modal"
@@ -412,45 +430,14 @@ export function BatchScanPanel({
                     {resolved.language ? ` · ${resolved.language}` : ""}
                   </p>
                   <p>{formatCurrency("USD", resolved.price)}</p>
-                  {matches.length > 1 && !corrections[card.index] ? (
-                    <details className="batch-printings">
-                      <summary>Choose a printing ({matches.length})</summary>
-                      <ul>
-                        {matches.map((match) => (
-                          <li key={match.id}>
-                            <button
-                              aria-pressed={choice?.id === match.id}
-                              onClick={() => {
-                                setCorrections((current) => {
-                                  const next = { ...current };
-                                  delete next[card.index];
-                                  return next;
-                                });
-                                setSelectedIds((current) => ({
-                                  ...current,
-                                  [card.index]: match.id,
-                                }));
-                              }}
-                              type="button"
-                            >
-                              {match.image_url ? (
-                                <img alt={`${match.name}, ${match.set_name}`} src={match.image_url} />
-                              ) : (
-                                <span className="batch-printings__placeholder" />
-                              )}
-                              <span>
-                                {match.name}
-                                <br />
-                                {match.set_name} · #{match.number ?? "?"}
-                                {match.language ? ` · ${match.language}` : ""}
-                                <br />
-                                {formatCurrency("USD", match.pricing)}
-                              </span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
+                  {matches.length > 1 ? (
+                    <button
+                      className="secondary-button"
+                      onClick={() => setPrintingIndex(card.index)}
+                      type="button"
+                    >
+                      Alternate printings
+                    </button>
                   ) : null}
                   {checkingIndex === card.index ? <p>Checking this crop...</p> : null}
                   {cropNotes[card.index] ? (
@@ -486,5 +473,62 @@ export function BatchScanPanel({
         </button>
       </article>
     </div>
+    {printingCard
+      ? createPortal(
+          <div
+            aria-label="Alternate printings"
+            aria-modal="true"
+            className="batch-printings-modal"
+            onClick={() => setPrintingIndex(null)}
+            role="dialog"
+          >
+            <article
+              className="batch-printings-modal__panel"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="batch-printings-modal__header">
+                <div>
+                  <p className="panel__eyebrow">Alternate printings</p>
+                  <h2>{printingCard.card.name}</h2>
+                </div>
+                <button
+                  className="report-modal__close"
+                  onClick={() => setPrintingIndex(null)}
+                  type="button"
+                >
+                  Close
+                </button>
+              </div>
+              <ul className="batch-printings-modal__grid">
+                {printingMatches.map((match) => (
+                  <li key={match.id}>
+                    <button
+                      aria-pressed={printingChoice?.id === match.id}
+                      onClick={() => choosePrinting(printingCard.index, match.id)}
+                      type="button"
+                    >
+                      {match.image_url ? (
+                        <img alt={`${match.name}, ${match.set_name}`} src={match.image_url} />
+                      ) : (
+                        <span className="batch-printings-modal__placeholder" />
+                      )}
+                      <span>
+                        <strong>{match.name}</strong>
+                        <br />
+                        {match.set_name} · #{match.number ?? "?"}
+                        {match.language ? ` · ${match.language}` : ""}
+                        <br />
+                        {formatCurrency("USD", match.pricing)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </article>
+          </div>,
+          document.body,
+        )
+      : null}
+    </>
   );
 }

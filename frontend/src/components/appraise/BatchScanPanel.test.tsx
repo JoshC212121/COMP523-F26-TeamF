@@ -158,18 +158,16 @@ describe("BatchScanPanel", () => {
       />,
     );
 
-    fireEvent.click(screen.getByText("Choose a printing (2)"));
-    expect(screen.getByRole("img", { name: "Pikachu, Pokemon Card 151" })).toHaveAttribute(
+    fireEvent.click(screen.getByRole("button", { name: "Alternate printings" }));
+    const chooser = screen.getByRole("dialog", { name: "Alternate printings" });
+    expect(chooser.querySelector("img[alt='Pikachu, Pokemon Card 151']")).toHaveAttribute(
       "src",
       "https://images.example/ja.jpg",
     );
 
     fireEvent.click(screen.getByRole("button", { name: /Pokemon Card 151/ }));
 
-    expect(screen.getByRole("button", { name: /Pokemon Card 151/ })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(screen.queryByRole("dialog", { name: "Alternate printings" })).not.toBeInTheDocument();
     expect(
       screen.getByText("1. Pikachu").closest(".batch-card")?.querySelector("p"),
     ).toHaveTextContent("Pokemon Card 151 · #25 · Japanese");

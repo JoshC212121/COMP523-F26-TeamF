@@ -2751,50 +2751,90 @@ select option {
   gap: 8px;
 }
 
-.batch-printings {
-  margin-top: 8px;
+.batch-printings-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.72);
 }
 
-.batch-printings summary {
-  cursor: pointer;
-}
-
-.batch-printings ul {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 240px;
-  margin: 8px 0 0;
+.batch-printings-modal__panel {
+  width: min(960px, 100%);
+  max-height: calc(100vh - 48px);
   overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 28px;
+  background: var(--bg-elevated);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+}
+
+.batch-printings-modal__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.batch-printings-modal__header h2 {
+  margin: 0;
+}
+
+.batch-printings-modal__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.batch-printings button {
-  display: grid;
-  grid-template-columns: 36px 1fr;
+.batch-printings-modal__grid button {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
-  align-items: center;
   width: 100%;
-  padding: 6px;
-  border: 1px solid transparent;
-  border-radius: 8px;
+  padding: 10px;
+  border: 2px solid transparent;
+  border-radius: 16px;
   background: transparent;
   color: inherit;
   text-align: left;
+  cursor: pointer;
 }
 
-.batch-printings button[aria-pressed="true"] {
+.batch-printings-modal__grid button[aria-pressed="true"] {
   border-color: var(--accent);
 }
 
-.batch-printings img,
-.batch-printings__placeholder {
-  width: 36px;
-  height: 50px;
-  border-radius: 4px;
+.batch-printings-modal__grid img,
+.batch-printings-modal__placeholder {
+  width: 100%;
+  aspect-ratio: 63 / 88;
+  border-radius: 10px;
   object-fit: cover;
   background: rgba(255, 255, 255, 0.06);
+}
+
+@media (max-width: 720px) {
+  .batch-printings-modal {
+    padding: 12px 12px 88px;
+    align-items: end;
+  }
+
+  .batch-printings-modal__panel {
+    max-height: calc(100svh - 96px);
+    padding: 16px;
+    border-radius: 20px;
+  }
+
+  .batch-printings-modal__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .batch-card__warning {
