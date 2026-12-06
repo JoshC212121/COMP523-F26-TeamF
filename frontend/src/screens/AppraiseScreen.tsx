@@ -270,8 +270,10 @@ export function AppraiseScreen({
 					checked={batchMode}
 					disabled={loading}
 					onChange={(event) => setBatchMode(event.target.checked)}
+					role="switch"
 					type="checkbox"
 				/>
+				<span className="batch-toggle__switch" aria-hidden="true" />
 				<span>Several cards in one photo</span>
 			</label>
 			<div className="appraise-layout">

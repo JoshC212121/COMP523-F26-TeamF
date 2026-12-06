@@ -185,6 +185,24 @@ describe("AppraiseScreen", () => {
     expect(await screen.findByText("Derived result: Pikachu")).toBeInTheDocument();
   });
 
+  it("turns several cards on and off with the switch", () => {
+    const setBatchMode = vi.fn();
+    mockUseAppraisal.mockReturnValue({ ...defaultAppraisalMock(), setBatchMode });
+
+    const { rerender } = renderAppraise();
+    fireEvent.click(screen.getByRole("switch", { name: "Several cards in one photo" }));
+    expect(setBatchMode).toHaveBeenCalledWith(true);
+
+    mockUseAppraisal.mockReturnValue({
+      ...defaultAppraisalMock(),
+      batchMode: true,
+      setBatchMode,
+    });
+    rerender(<AppraiseScreen appraisal={mockUseAppraisal()} authToken="token-123" />);
+    fireEvent.click(screen.getByRole("switch", { name: "Several cards in one photo" }));
+    expect(setBatchMode).toHaveBeenLastCalledWith(false);
+  });
+
   it("renders the mobile camera branch", () => {
     mockUseIsMobile.mockReturnValue(true);
 

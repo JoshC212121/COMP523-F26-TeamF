@@ -80,9 +80,10 @@ describe("CollectionGrid", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: "Inspect Pikachu" })).toHaveStyle({
+    const card = screen.getByRole("button", { name: "Inspect Pikachu" });
+    expect(card).toHaveStyle({ borderColor: "#dc1e28" });
+    expect(card.querySelector(".collection-card__image")).toHaveStyle({
       backgroundColor: "#dc1e28",
-      borderColor: "#dc1e28",
     });
   });
 });

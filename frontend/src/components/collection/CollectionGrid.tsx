@@ -49,7 +49,7 @@ function CollectionGridCard({
         }
       }}
       role="button"
-      style={frameStyle}
+      style={color ? { borderColor: color } : undefined}
       tabIndex={0}
     >
       <div className="collection-card__image" style={frameStyle}>
