@@ -451,6 +451,16 @@ img {
   gap: 16px;
 }
 
+.live-camera__actions {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+
+.live-camera__actions > * {
+  flex: 1;
+}
+
 /* Wrapper that stacks the video, card-frame overlay, and hint text */
 .live-camera__viewfinder {
   position: relative;
