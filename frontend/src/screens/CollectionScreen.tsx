@@ -143,29 +143,30 @@ export function CollectionScreen({
         title="Your Collection"
       />
 
-      <CollectionSearch
-        onChange={setSearch}
-        onSortChange={setSortBy}
-        sortBy={sortBy}
-        value={search}
-      />
-
       <CollectionStats cards={sortedCards} />
-      <div className="collection-view-toggle" role="group" aria-label="Collection layout">
-        <button
-          aria-pressed={layout === "grid"}
-          onClick={() => setLayout("grid")}
-          type="button"
-        >
-          Grid
-        </button>
-        <button
-          aria-pressed={layout === "list"}
-          onClick={() => setLayout("list")}
-          type="button"
-        >
-          List
-        </button>
+      <div className="collection-toolbar">
+        <CollectionSearch
+          onChange={setSearch}
+          onSortChange={setSortBy}
+          sortBy={sortBy}
+          value={search}
+        />
+        <div className="collection-view-toggle" role="group" aria-label="Collection layout">
+          <button
+            aria-pressed={layout === "grid"}
+            onClick={() => setLayout("grid")}
+            type="button"
+          >
+            Grid
+          </button>
+          <button
+            aria-pressed={layout === "list"}
+            onClick={() => setLayout("list")}
+            type="button"
+          >
+            List
+          </button>
+        </div>
       </div>
       {shownCards.length ? (
         <>

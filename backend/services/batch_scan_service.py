@@ -9,7 +9,9 @@ import os
 import time
 from datetime import datetime, timezone
 
+import cv2
 import httpx
+import numpy as np
 from dotenv import load_dotenv
 from fastapi import HTTPException, status
 from google import genai
@@ -69,6 +71,36 @@ async def identify_cards_from_image(image_bytes: bytes) -> BatchScanResultModel:
         cards=detected,
         warnings=warnings,
     )
+
+
+async def identify_single_crop(image_bytes: bytes) -> BatchDetectedCardModel:
+    """Identify one user-adjusted crop without running card detection again."""
+
+    image = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError("Could not read that image.")
+
+    height, width = image.shape[:2]
+    resized = cv2.resize(image, (630, 880), interpolation=cv2.INTER_AREA)
+    ok, encoded = cv2.imencode(".jpg", resized, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    if not ok:
+        raise ValueError("Could not read that image.")
+    jpeg = encoded.tobytes()
+    identity = (await identify_crops([jpeg]))[0]
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        if _is_unidentified(identity):
+            lookup = ScrydexLookup(warning="This crop could not be identified.")
+        else:
+            try:
+                lookup = await lookup_card(identity, jpeg, client)
+            except ScrydexAuthError:
+                lookup = ScrydexLookup(warning="Scrydex rejected the API key or team id.")
+            except httpx.HTTPError:
+                logger.warning("Scrydex request failed for an adjusted crop")
+                lookup = ScrydexLookup(warning="Scrydex could not be reached.")
+
+    return _to_detected_card(0, [0, 0, float(width), float(height)], identity, lookup)
 
 
 async def identify_crops(crops: list[bytes]) -> list[CardIdentity]:

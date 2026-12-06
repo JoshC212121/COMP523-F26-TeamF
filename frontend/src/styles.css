@@ -1000,13 +1000,23 @@ img {
   font-size: 0.9rem;
 }
 
+.collection-toolbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 16px;
+}
+
 .collection-search {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
   gap: 16px;
   flex-wrap: wrap;
-  margin: 0 0 16px;
+  margin: 0;
+  flex: 1;
+  min-width: 0;
 }
 
 .collection-search .search-field {
@@ -1051,7 +1061,8 @@ img {
 .collection-view-toggle {
   display: flex;
   gap: 8px;
-  margin: 0 0 16px;
+  margin: 0;
+  flex-shrink: 0;
 }
 
 .collection-view-toggle button {
@@ -2527,6 +2538,11 @@ select option {
     max-height: 180px;
   }
 
+  .collection-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
   .collection-search {
     flex-direction: column;
     align-items: stretch;
@@ -2602,8 +2618,14 @@ select option {
 }
 
 .batch-photo {
+  width: 100%;
+}
+
+.batch-photo__frame {
   position: relative;
   width: 100%;
+  cursor: crosshair;
+  touch-action: none;
 }
 
 .batch-photo img {
@@ -2613,10 +2635,63 @@ select option {
   border-radius: 16px;
 }
 
+.batch-photo__hint {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
 .batch-photo__box {
   position: absolute;
   border: 3px solid #3ddc84;
   border-radius: 6px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.batch-photo__box--draft {
+  pointer-events: none;
+  border-style: dashed;
+}
+
+.batch-photo__handle {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 3px;
+  background: #3ddc84;
+  cursor: nwse-resize;
+}
+
+.card-correction {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.card-correction input,
+.card-correction button {
+  width: 100%;
+}
+
+.card-correction ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-correction li button {
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-soft);
+  color: var(--text);
+  padding: 8px 10px;
 }
 
 .batch-photo__box span {

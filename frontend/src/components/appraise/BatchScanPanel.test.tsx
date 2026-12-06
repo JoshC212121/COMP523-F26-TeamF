@@ -1,14 +1,25 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BatchScanPanel } from "./BatchScanPanel";
+import { identifyCrop } from "../../repositories/scanRepository";
 import { BatchScanResult } from "../../types/app";
 
 const addScanToCollection = vi.hoisted(() => vi.fn());
+const searchScrydex = vi.hoisted(() => vi.fn());
 
 vi.mock("../../repositories/collectionRepository", () => ({
   getCollectionRepository: () => ({
     addScanToCollection,
   }),
+}));
+
+vi.mock("../../repositories/scanRepository", () => ({
+  identifyCrop: vi.fn(),
+  searchScrydex,
+}));
+
+vi.mock("../../utils/cropImage", () => ({
+  cropImageBlob: vi.fn(async () => new Blob(["crop"])),
 }));
 
 const result: BatchScanResult = {
@@ -69,5 +80,84 @@ describe("BatchScanPanel", () => {
     });
     expect(onCollectionAdded).toHaveBeenCalled();
     expect(screen.getByText("Added 1 card to your collection.")).toBeInTheDocument();
+  });
+
+  it("replaces a misidentified card with a Scrydex search result", async () => {
+    searchScrydex.mockResolvedValueOnce([
+      {
+        id: "sv-16",
+        name: "Pidgey",
+        set_name: "Paldea Evolved",
+        number: "16",
+        pricing: 0.2,
+        image_url: "https://images.example/pidgey.jpg",
+        language: "English",
+      },
+    ]);
+
+    render(
+      <BatchScanPanel
+        authToken="token-123"
+        onClose={vi.fn()}
+        onCollectionAdded={vi.fn()}
+        previewUrl="blob:photo"
+        result={result}
+      />,
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Wrong card?" })[0]);
+    fireEvent.change(screen.getByPlaceholderText("Search Scrydex by name"), {
+      target: { value: "Pidgey" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: /Pidgey · Paldea Evolved · #16/ }));
+
+    expect(screen.getByText("1. Pidgey")).toBeInTheDocument();
+    expect(searchScrydex).toHaveBeenCalledWith("token-123", "Pidgey");
+  });
+
+  it("draws a new box for a missed card and identifies that crop", async () => {
+    HTMLElement.prototype.setPointerCapture = () => undefined;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 1000,
+      bottom: 800,
+      width: 1000,
+      height: 800,
+      toJSON() {
+        return {};
+      },
+    });
+    vi.mocked(identifyCrop).mockResolvedValue({
+      index: 0,
+      box: [0, 0, 10, 10],
+      card: { name: "Dhelmise", card_number: "19", language: "English" },
+      set_name: "Guardians Rising",
+      pricing: 0.42,
+      image_url: "https://images.example/dhelmise.jpg",
+      scrydex_id: "sm2-19",
+    });
+
+    render(
+      <BatchScanPanel
+        authToken="token-123"
+        onClose={vi.fn()}
+        onCollectionAdded={vi.fn()}
+        previewUrl="blob:photo"
+        result={result}
+      />,
+    );
+
+    const photo = screen.getByRole("img", { name: "Scanned cards" }).parentElement as HTMLElement;
+    fireEvent.pointerDown(photo, { clientX: 700, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(photo, { clientX: 900, clientY: 400, pointerId: 1 });
+    fireEvent.pointerUp(photo, { clientX: 900, clientY: 400, pointerId: 1 });
+
+    expect(await screen.findByText("3. Dhelmise")).toBeInTheDocument();
+    expect(screen.getByText("3 cards")).toBeInTheDocument();
   });
 });

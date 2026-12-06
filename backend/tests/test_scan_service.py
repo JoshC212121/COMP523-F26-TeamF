@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from google.genai import errors
 
 from backend.services.scan_service import identify_card_from_image
+from backend.services.scrydex_service import ScrydexLookup
 
 
 @pytest.mark.asyncio
@@ -192,13 +193,15 @@ async def test_identify_card_from_image_translates_upstream_server_error_to_503(
         "backend.services.scan_service.genai.Client", return_value=client
     ), patch(
         "backend.services.scan_service.types.Part.from_bytes", return_value="part"
-    ), patch("backend.services.scan_service.asyncio.sleep", new=AsyncMock()):
+    ), patch("backend.services.scan_service.asyncio.sleep", new=AsyncMock()), patch(
+        "backend.services.scan_service.identify_photo", new=AsyncMock(return_value=None)
+    ):
         with pytest.raises(HTTPException) as exc_info:
             await identify_card_from_image(b"image-bytes")
 
     assert exc_info.value.status_code == 503
     assert exc_info.value.detail == "The scan service is temporarily down. Use search or try again later."
-    assert client.models.generate_content.call_count == 3
+    assert client.models.generate_content.call_count == 2
 
 
 @pytest.mark.asyncio
@@ -228,3 +231,117 @@ async def test_identify_card_from_image_retries_a_temporary_server_error() -> No
 
     assert result.card.name == "Pikachu"
     assert client.models.generate_content.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_identify_card_from_image_retries_without_thinking_after_a_bad_request() -> None:
+    response = MagicMock()
+    response.text = '{"name": "Pikachu", "card_number": "25", "language": "English"}'
+    client = MagicMock()
+    client.models.generate_content.side_effect = [
+        errors.ClientError(
+            400,
+            {"error": {"code": 400, "status": "INVALID_ARGUMENT", "message": "bad argument"}},
+        ),
+        response,
+    ]
+
+    async def _mock_get_card_info(card):
+        _ = card
+        return 1.5, "Base Set", "https://example.com/cards/pikachu.jpg"
+
+    with patch("backend.services.scan_service.load_dotenv"), patch(
+        "backend.services.scan_service.genai.Client", return_value=client
+    ), patch(
+        "backend.services.scan_service.types.Part.from_bytes", return_value="part"
+    ), patch(
+        "backend.services.scan_service.get_all_card_info", new=AsyncMock(return_value=[])
+    ), patch(
+        "backend.services.scan_service.get_card_info", new=MagicMock(side_effect=_mock_get_card_info)
+    ):
+        result = await identify_card_from_image(b"image-bytes")
+
+    assert result.card.name == "Pikachu"
+    calls = client.models.generate_content.call_args_list
+    assert calls[0].kwargs["model"] == "gemini-flash-lite-latest"
+    assert calls[0].kwargs["config"].thinking_config is None
+    assert calls[1].kwargs["model"] == "gemini-3.5-flash"
+    assert calls[1].kwargs["config"].thinking_config is not None
+
+
+@pytest.mark.asyncio
+async def test_identify_card_from_image_asks_scrydex_when_the_catalog_misses() -> None:
+    response = MagicMock()
+    response.text = '{"name": "Dhelmise", "card_number": "19/145", "language": "English"}'
+    client = MagicMock()
+    client.models.generate_content.return_value = response
+
+    async def _mock_get_card_info(card):
+        _ = card
+        return 0.0, "Unknown Set", "https://placehold.co/600x840?text=Card+Not+Found"
+
+    async def _mock_lookup(identity, image_bytes, http_client):
+        _ = identity, image_bytes, http_client
+        return ScrydexLookup(
+            name="Dhelmise",
+            set_name="Guardians Rising",
+            pricing=0.42,
+            image_url="https://images.scrydex.com/dhelmise.jpg",
+            scrydex_id="sm2-19",
+            number="19",
+            language="English",
+        )
+
+    with patch("backend.services.scan_service.load_dotenv"), patch(
+        "backend.services.scan_service.genai.Client", return_value=client
+    ), patch(
+        "backend.services.scan_service.types.Part.from_bytes", return_value="part"
+    ), patch(
+        "backend.services.scan_service.get_all_card_info", new=AsyncMock(return_value=[])
+    ), patch(
+        "backend.services.scan_service.get_card_info", new=MagicMock(side_effect=_mock_get_card_info)
+    ), patch(
+        "backend.services.scan_service.lookup_card", new=_mock_lookup
+    ):
+        result = await identify_card_from_image(b"image-bytes")
+
+    assert result.card.name == "Dhelmise"
+    assert result.card.card_number == "19"
+    assert result.set_name == "Guardians Rising"
+    assert result.pricing == 0.42
+    assert result.image_url == "https://images.scrydex.com/dhelmise.jpg"
+
+
+@pytest.mark.asyncio
+async def test_identify_card_from_image_uses_scrydex_when_gemini_is_down() -> None:
+    client = MagicMock()
+    client.models.generate_content.side_effect = errors.ServerError(
+        503,
+        {"error": {"message": "temporarily unavailable"}},
+    )
+
+    async def _mock_identify(image_bytes: bytes) -> ScrydexLookup:
+        _ = image_bytes
+        return ScrydexLookup(
+            name="Dhelmise",
+            set_name="Guardians Rising",
+            pricing=0.42,
+            image_url="https://images.scrydex.com/dhelmise.jpg",
+            scrydex_id="sm2-19",
+            number="19",
+            language="English",
+        )
+
+    with patch("backend.services.scan_service.load_dotenv"), patch(
+        "backend.services.scan_service.genai.Client", return_value=client
+    ), patch(
+        "backend.services.scan_service.types.Part.from_bytes", return_value="part"
+    ), patch("backend.services.scan_service.asyncio.sleep", new=AsyncMock()), patch(
+        "backend.services.scan_service.identify_photo", new=_mock_identify
+    ):
+        result = await identify_card_from_image(b"image-bytes")
+
+    assert result.card.name == "Dhelmise"
+    assert result.set_name == "Guardians Rising"
+    assert result.pricing == 0.42
+    assert result.image_url == "https://images.scrydex.com/dhelmise.jpg"

@@ -2,12 +2,18 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import cv2
 import httpx
+import numpy as np
 import pytest
 from fastapi import HTTPException
 
 from backend.models.card_model import CardIdentity
-from backend.services.batch_scan_service import identify_cards_from_image, identify_crops
+from backend.services.batch_scan_service import (
+    identify_cards_from_image,
+    identify_crops,
+    identify_single_crop,
+)
 from backend.services.card_detect_service import DetectedCrop, DetectedPhoto
 from backend.services.scrydex_service import ScrydexAuthError, ScrydexLookup
 
@@ -186,3 +192,38 @@ async def test_identify_crops_reports_unreachable_after_connection_retries() -> 
     assert caught.value.status_code == 503
     assert caught.value.detail == "The scan service could not be reached. Try again in a moment."
     assert client.models.generate_content.call_count == 3
+
+
+@pytest.mark.asyncio
+async def test_identify_single_crop_prices_the_adjusted_image() -> None:
+    image = np.full((40, 30, 3), 255, dtype=np.uint8)
+    ok, encoded = cv2.imencode(".png", image)
+    assert ok
+
+    async def fake_identify(crops: list[bytes]) -> list[CardIdentity]:
+        assert len(crops) == 1
+        return [CardIdentity(name="Pidgey", card_number="16", language="English")]
+
+    async def fake_lookup(identity: CardIdentity, jpeg: bytes, client: object) -> ScrydexLookup:
+        _ = identity, jpeg, client
+        return ScrydexLookup(
+            name="Pidgey",
+            set_name="Paldea Evolved",
+            pricing=0.2,
+            image_url="https://images.example/pidgey.jpg",
+            scrydex_id="sv3-16",
+            number="16",
+            language="English",
+        )
+
+    with patch(
+        "backend.services.batch_scan_service.identify_crops", new=fake_identify
+    ), patch(
+        "backend.services.batch_scan_service.lookup_card", new=fake_lookup
+    ):
+        card = await identify_single_crop(encoded.tobytes())
+
+    assert card.card.name == "Pidgey"
+    assert card.set_name == "Paldea Evolved"
+    assert card.pricing == 0.2
+    assert card.scrydex_id == "sv3-16"
