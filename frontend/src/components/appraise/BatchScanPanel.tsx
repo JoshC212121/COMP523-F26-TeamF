@@ -413,31 +413,44 @@ export function BatchScanPanel({
                   </p>
                   <p>{formatCurrency("USD", resolved.price)}</p>
                   {matches.length > 1 && !corrections[card.index] ? (
-                    <label>
-                      Printing
-                      <select
-                        onChange={(event) => {
-                          const value = event.target.value;
-                          setCorrections((current) => {
-                            const next = { ...current };
-                            delete next[card.index];
-                            return next;
-                          });
-                          setSelectedIds((current) => ({
-                            ...current,
-                            [card.index]: value,
-                          }));
-                        }}
-                        value={choice?.id ?? ""}
-                      >
+                    <details className="batch-printings">
+                      <summary>Choose a printing ({matches.length})</summary>
+                      <ul>
                         {matches.map((match) => (
-                          <option key={match.id} value={match.id}>
-                            {match.set_name} · #{match.number ?? "?"} ·{" "}
-                            {formatCurrency("USD", match.pricing)}
-                          </option>
+                          <li key={match.id}>
+                            <button
+                              aria-pressed={choice?.id === match.id}
+                              onClick={() => {
+                                setCorrections((current) => {
+                                  const next = { ...current };
+                                  delete next[card.index];
+                                  return next;
+                                });
+                                setSelectedIds((current) => ({
+                                  ...current,
+                                  [card.index]: match.id,
+                                }));
+                              }}
+                              type="button"
+                            >
+                              {match.image_url ? (
+                                <img alt={`${match.name}, ${match.set_name}`} src={match.image_url} />
+                              ) : (
+                                <span className="batch-printings__placeholder" />
+                              )}
+                              <span>
+                                {match.name}
+                                <br />
+                                {match.set_name} · #{match.number ?? "?"}
+                                {match.language ? ` · ${match.language}` : ""}
+                                <br />
+                                {formatCurrency("USD", match.pricing)}
+                              </span>
+                            </button>
+                          </li>
                         ))}
-                      </select>
-                    </label>
+                      </ul>
+                    </details>
                   ) : null}
                   {checkingIndex === card.index ? <p>Checking this crop...</p> : null}
                   {cropNotes[card.index] ? (

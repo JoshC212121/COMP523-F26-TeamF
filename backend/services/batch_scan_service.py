@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 from datetime import datetime, timezone
 
 import cv2
@@ -22,8 +23,16 @@ from ..models.scan_result_model import (
     BatchDetectedCardModel,
     BatchScanResultModel,
 )
+from ..models.card_search_model import CardPricingMatchModel
 from .card_detect_service import detect_cards
-from .scrydex_service import ScrydexAuthError, ScrydexLookup, lookup_card
+from .scrydex_service import (
+    ScrydexAuthError,
+    ScrydexLookup,
+    collector_number,
+    lookup_card,
+    search_printings,
+)
+from .tcgcsv_service import get_all_card_info
 
 logger = logging.getLogger(__name__)
 
@@ -62,22 +71,12 @@ async def identify_cards_from_image(image_bytes: bytes) -> BatchScanResultModel:
     auth_failed = False
     async with httpx.AsyncClient(timeout=20.0) as client:
         for index, (crop, identity) in enumerate(zip(photo.cards, identities, strict=True)):
-            if _is_unidentified(identity):
-                lookup = ScrydexLookup(warning="This crop could not be identified.")
-            elif auth_failed:
-                lookup = ScrydexLookup(warning="Scrydex rejected the API key or team id.")
-            else:
-                try:
-                    lookup = await lookup_card(identity, crop.jpeg, client)
-                except ScrydexAuthError:
-                    auth_failed = True
-                    lookup = ScrydexLookup(
-                        warning="Scrydex rejected the API key or team id."
-                    )
-                except httpx.HTTPError:
-                    logger.warning("Scrydex request failed for card %s", index)
-                    lookup = ScrydexLookup(warning="Scrydex could not be reached.")
-
+            lookup, auth_failed = await _lookup_crop(
+                identity,
+                crop.jpeg,
+                client,
+                auth_failed=auth_failed,
+            )
             detected.append(_to_detected_card(index, list(crop.box), identity, lookup))
 
     return BatchScanResultModel(
@@ -105,16 +104,12 @@ async def identify_single_crop(image_bytes: bytes) -> BatchDetectedCardModel:
     identity = (await identify_crops([jpeg]))[0]
 
     async with httpx.AsyncClient(timeout=20.0) as client:
-        if _is_unidentified(identity):
-            lookup = ScrydexLookup(warning="This crop could not be identified.")
-        else:
-            try:
-                lookup = await lookup_card(identity, jpeg, client)
-            except ScrydexAuthError:
-                lookup = ScrydexLookup(warning="Scrydex rejected the API key or team id.")
-            except httpx.HTTPError:
-                logger.warning("Scrydex request failed for an adjusted crop")
-                lookup = ScrydexLookup(warning="Scrydex could not be reached.")
+        lookup, _auth_failed = await _lookup_crop(
+            identity,
+            jpeg,
+            client,
+            auth_failed=False,
+        )
 
     return _to_detected_card(0, [0, 0, float(width), float(height)], identity, lookup)
 
@@ -230,6 +225,160 @@ def _parse_identities(text: str, count: int) -> list[CardIdentity]:
 
 def _is_unidentified(identity: CardIdentity) -> bool:
     return identity.name.strip().lower() in UNIDENTIFIED_NAMES
+
+
+async def _lookup_crop(
+    identity: CardIdentity,
+    jpeg: bytes,
+    client: httpx.AsyncClient,
+    *,
+    auth_failed: bool,
+) -> tuple[ScrydexLookup, bool]:
+    """Price one crop the way a single scan does, and keep the other printings."""
+
+    if _is_unidentified(identity):
+        return ScrydexLookup(warning="This crop could not be identified."), auth_failed
+
+    catalog = await get_all_card_info(identity)
+    if len(catalog) > 1:
+        return _lookup_from_options(identity, _catalog_options(catalog)), auth_failed
+
+    if auth_failed:
+        return ScrydexLookup(warning="Scrydex rejected the API key or team id."), True
+
+    try:
+        lookup = await lookup_card(identity, jpeg, client)
+    except ScrydexAuthError:
+        return ScrydexLookup(warning="Scrydex rejected the API key or team id."), True
+    except httpx.HTTPError:
+        logger.warning("Scrydex request failed for %s", identity.name)
+        return ScrydexLookup(warning="Scrydex could not be reached."), auth_failed
+
+    try:
+        named = await search_printings(identity.name, client)
+    except ScrydexAuthError:
+        return lookup, True
+    except httpx.HTTPError:
+        logger.warning("Scrydex printing search failed for %s", identity.name)
+        return lookup, auth_failed
+
+    if len(named) > 1:
+        return (
+            _lookup_from_options(identity, named, warning=lookup.warning),
+            auth_failed,
+        )
+    return lookup, auth_failed
+
+
+def _catalog_options(rows: list[CardPricingMatchModel]) -> list[dict]:
+    options = []
+    for row in rows:
+        number_match = re.search(r"#\s*([A-Za-z0-9-]+)", row.product_name or "")
+        name = (row.product_name or "Card").split("#")[0].strip() or row.product_name
+        options.append(
+            {
+                "id": row.id,
+                "name": name,
+                "number": number_match.group(1) if number_match else None,
+                "set_name": row.console_name,
+                "pricing": row.loose_price,
+                "image_url": row.image_url or "",
+                "language": _language_from_set(row.console_name),
+            }
+        )
+    return options
+
+
+def _language_from_set(set_name: str) -> str:
+    normalized = set_name.lower()
+    for language in (
+        "japanese",
+        "chinese",
+        "german",
+        "korean",
+        "french",
+        "italian",
+        "portuguese",
+        "spanish",
+        "polish",
+    ):
+        if language in normalized:
+            return language.capitalize()
+    return "English"
+
+
+def _display_language(value: object) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    codes = {
+        "en": "English",
+        "ja": "Japanese",
+        "zh": "Chinese",
+        "ko": "Korean",
+        "de": "German",
+        "fr": "French",
+        "it": "Italian",
+        "es": "Spanish",
+        "pt": "Portuguese",
+    }
+    mapped = codes.get(text.lower())
+    if mapped:
+        return mapped
+    return text[:1].upper() + text[1:]
+
+
+def _option_language(option: dict) -> str:
+    return (_display_language(option.get("language")) or "").lower()
+
+
+def _ranked_printings(options: list[dict], identity: CardIdentity) -> list[dict]:
+    wanted = collector_number(identity.card_number)
+    read_language = (identity.language or "").strip().lower()
+
+    def sort_key(option: dict) -> tuple[int, int, int, int]:
+        number = collector_number(option.get("number"))
+        language = _option_language(option)
+        number_matches = bool(wanted) and number == wanted
+        return (
+            0 if number_matches and language == read_language else 1,
+            0 if number_matches and language == "english" else 1,
+            0 if number_matches else 1,
+            0 if language == "english" else 1,
+        )
+
+    ranked = []
+    for option in sorted(options, key=sort_key):
+        if not option.get("id"):
+            continue
+        ranked.append({**option, "language": _display_language(option.get("language"))})
+        if len(ranked) == 12:
+            break
+    return ranked
+
+
+def _lookup_from_options(
+    identity: CardIdentity,
+    options: list[dict],
+    warning: str | None = None,
+) -> ScrydexLookup:
+    ranked = _ranked_printings(options, identity)
+    if not ranked:
+        return ScrydexLookup(name=identity.name, warning=warning)
+    chosen = ranked[0]
+    return ScrydexLookup(
+        name=str(chosen.get("name") or identity.name),
+        number=chosen.get("number") or identity.card_number,
+        language=chosen.get("language") or identity.language,
+        set_name=chosen.get("set_name"),
+        pricing=float(chosen.get("pricing") or 0),
+        image_url=chosen.get("image_url") or None,
+        scrydex_id=str(chosen.get("id")),
+        matches=ranked,
+        warning=warning,
+    )
 
 
 def _to_detected_card(

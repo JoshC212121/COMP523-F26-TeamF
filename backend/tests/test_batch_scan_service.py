@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import cv2
@@ -9,6 +10,7 @@ import pytest
 from fastapi import HTTPException
 
 from backend.models.card_model import CardIdentity
+from backend.models.card_search_model import CardPricingMatchModel
 from backend.services.batch_scan_service import (
     _parse_identities,
     identify_cards_from_image,
@@ -17,6 +19,18 @@ from backend.services.batch_scan_service import (
 )
 from backend.services.card_detect_service import DetectedCrop, DetectedPhoto
 from backend.services.scrydex_service import ScrydexAuthError, ScrydexLookup
+
+
+@pytest.fixture(autouse=True)
+def _empty_printing_sources(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "backend.services.batch_scan_service.get_all_card_info",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(
+        "backend.services.batch_scan_service.search_printings",
+        AsyncMock(return_value=[]),
+    )
 
 
 @pytest.mark.asyncio
@@ -251,6 +265,10 @@ async def test_identify_single_crop_prices_the_adjusted_image() -> None:
     with patch(
         "backend.services.batch_scan_service.identify_crops", new=fake_identify
     ), patch(
+        "backend.services.batch_scan_service.get_all_card_info", new=AsyncMock(return_value=[])
+    ), patch(
+        "backend.services.batch_scan_service.search_printings", new=AsyncMock(return_value=[])
+    ), patch(
         "backend.services.batch_scan_service.lookup_card", new=fake_lookup
     ):
         card = await identify_single_crop(encoded.tobytes())
@@ -467,3 +485,110 @@ async def test_identify_cards_prefers_scrydex_details_and_lists_multiple_printin
     assert result.cards[1].matches is None
     assert result.cards[1].card.language == "English"
     assert [card.index for card in result.cards] == [0, 1]
+
+
+@pytest.mark.asyncio
+async def test_identify_cards_uses_catalog_printings_like_a_single_scan() -> None:
+    refreshed = datetime.now(timezone.utc)
+    catalog = [
+        CardPricingMatchModel(
+            id="jp-1",
+            console_name="Japanese Base Set",
+            product_name="Pikachu #58",
+            loose_price=1.0,
+            tcg_id=None,
+            image_url="https://images.example/jp.jpg",
+            refreshed_at=refreshed,
+        ),
+        CardPricingMatchModel(
+            id="en-1",
+            console_name="Base Set",
+            product_name="Pikachu #58",
+            loose_price=4.0,
+            tcg_id=None,
+            image_url="https://images.example/en.jpg",
+            refreshed_at=refreshed,
+        ),
+    ]
+
+    with patch(
+        "backend.services.batch_scan_service.detect_cards", return_value=_photo_with_crops(1)
+    ), patch(
+        "backend.services.batch_scan_service.identify_crops",
+        new=AsyncMock(
+            return_value=[CardIdentity(name="Pikachu", card_number="58", language="English")]
+        ),
+    ), patch(
+        "backend.services.batch_scan_service.get_all_card_info",
+        new=AsyncMock(return_value=catalog),
+    ), patch(
+        "backend.services.batch_scan_service.lookup_card", new=AsyncMock()
+    ) as lookup:
+        result = await identify_cards_from_image(b"photo")
+
+    lookup.assert_not_awaited()
+    assert result.cards[0].scrydex_id == "en-1"
+    assert result.cards[0].image_url == "https://images.example/en.jpg"
+    assert [match.id for match in result.cards[0].matches or []] == ["en-1", "jp-1"]
+    assert result.cards[0].matches[1].image_url == "https://images.example/jp.jpg"
+
+
+@pytest.mark.asyncio
+async def test_identify_cards_includes_english_printings_when_the_read_is_japanese() -> None:
+    named = [
+        {
+            "id": "ja-1",
+            "name": "Pikachu",
+            "number": "25",
+            "set_name": "Pokemon Card 151",
+            "pricing": 1.0,
+            "image_url": "https://images.example/ja.jpg",
+            "language": "Japanese",
+        },
+        {
+            "id": "en-1",
+            "name": "Pikachu",
+            "number": "25",
+            "set_name": "Base Set",
+            "pricing": 3.0,
+            "image_url": "https://images.example/en.jpg",
+            "language": "English",
+        },
+        {
+            "id": "en-2",
+            "name": "Pikachu",
+            "number": "58",
+            "set_name": "Jungle",
+            "pricing": 2.0,
+            "image_url": "https://images.example/jungle.jpg",
+            "language": "English",
+        },
+    ]
+
+    with patch(
+        "backend.services.batch_scan_service.detect_cards", return_value=_photo_with_crops(1)
+    ), patch(
+        "backend.services.batch_scan_service.identify_crops",
+        new=AsyncMock(
+            return_value=[CardIdentity(name="Pikachu", card_number="25", language="Japanese")]
+        ),
+    ), patch(
+        "backend.services.batch_scan_service.lookup_card",
+        new=AsyncMock(
+            return_value=ScrydexLookup(
+                name="Pikachu",
+                number="25",
+                set_name="Pokemon Card 151",
+                pricing=1.0,
+                scrydex_id="ja-1",
+                language="Japanese",
+            )
+        ),
+    ), patch(
+        "backend.services.batch_scan_service.search_printings",
+        new=AsyncMock(return_value=named),
+    ):
+        result = await identify_cards_from_image(b"photo")
+
+    assert [match.id for match in result.cards[0].matches or []] == ["ja-1", "en-1", "en-2"]
+    assert result.cards[0].matches[1].image_url == "https://images.example/en.jpg"

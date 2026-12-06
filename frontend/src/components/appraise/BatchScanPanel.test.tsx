@@ -117,6 +117,64 @@ describe("BatchScanPanel", () => {
     expect(searchScrydex).toHaveBeenCalledWith("token-123", "Pidgey");
   });
 
+  it("shows each printing with its image and applies the one that is chosen", () => {
+    const withPrintings: BatchScanResult = {
+      ...result,
+      cards: [
+        {
+          ...result.cards[0],
+          matches: [
+            {
+              id: "base1-58",
+              name: "Pikachu",
+              number: "58",
+              set_name: "Base Set",
+              pricing: 3.5,
+              image_url: "https://images.example/pikachu.jpg",
+              language: "English",
+            },
+            {
+              id: "ja-25",
+              name: "Pikachu",
+              number: "25",
+              set_name: "Pokemon Card 151",
+              pricing: 1,
+              image_url: "https://images.example/ja.jpg",
+              language: "Japanese",
+            },
+          ],
+        },
+        result.cards[1],
+      ],
+    };
+
+    render(
+      <BatchScanPanel
+        authToken="token-123"
+        onClose={vi.fn()}
+        onCollectionAdded={vi.fn()}
+        previewUrl="blob:photo"
+        result={withPrintings}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Choose a printing (2)"));
+    expect(screen.getByRole("img", { name: "Pikachu, Pokemon Card 151" })).toHaveAttribute(
+      "src",
+      "https://images.example/ja.jpg",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Pokemon Card 151/ }));
+
+    expect(screen.getByRole("button", { name: /Pokemon Card 151/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(
+      screen.getByText("1. Pikachu").closest(".batch-card")?.querySelector("p"),
+    ).toHaveTextContent("Pokemon Card 151 · #25 · Japanese");
+  });
+
   it("draws a new box for a missed card and identifies that crop", async () => {
     HTMLElement.prototype.setPointerCapture = () => undefined;
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({

@@ -2732,7 +2732,7 @@ select option {
   align-items: center;
 }
 
-.batch-card img,
+.batch-card > img,
 .batch-card__placeholder {
   width: 72px;
   height: 100px;
@@ -2751,10 +2751,50 @@ select option {
   gap: 8px;
 }
 
-.batch-card select {
-  display: block;
-  margin-top: 4px;
-  max-width: 100%;
+.batch-printings {
+  margin-top: 8px;
+}
+
+.batch-printings summary {
+  cursor: pointer;
+}
+
+.batch-printings ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  margin: 8px 0 0;
+  overflow: auto;
+  padding: 0;
+  list-style: none;
+}
+
+.batch-printings button {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.batch-printings button[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.batch-printings img,
+.batch-printings__placeholder {
+  width: 36px;
+  height: 50px;
+  border-radius: 4px;
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .batch-card__warning {
