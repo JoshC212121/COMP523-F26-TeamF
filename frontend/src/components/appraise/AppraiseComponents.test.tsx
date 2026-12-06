@@ -189,13 +189,44 @@ describe("CollectionSelectionPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Increase quantity" }));
     fireEvent.click(screen.getByRole("button", { name: "Decrease quantity" }));
     fireEvent.click(screen.getByRole("button", { name: "Close collection card" }));
-    fireEvent.click(screen.getByRole("button", { name: /Remove/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(onRemove).not.toHaveBeenCalled();
+    expect(screen.getByText("Remove this card?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove card" }));
 
     expect(screen.getAllByText("$12.50")).toHaveLength(2);
     expect(onQuantityChange).toHaveBeenNthCalledWith(1, 2);
     expect(onQuantityChange).toHaveBeenNthCalledWith(2, 0);
     expect(onClose).toHaveBeenCalled();
     expect(onRemove).toHaveBeenCalled();
+  });
+
+  it("removes one copy when the card has multiples", () => {
+    const onQuantityChange = vi.fn();
+    const onRemove = vi.fn();
+
+    render(
+      <CollectionSelectionPanel
+        card={{
+          id: "card-1",
+          name: "Pikachu",
+          set: "Base",
+          number: "25",
+          price: 12.5,
+          image: "/pikachu.png",
+          quantity: 3,
+        }}
+        onQuantityChange={onQuantityChange}
+        onRemove={onRemove}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(screen.getByText("Remove one copy?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove one" }));
+
+    expect(onQuantityChange).toHaveBeenCalledWith(2);
+    expect(onRemove).not.toHaveBeenCalled();
   });
 
   it("renders without optional close and grade content", () => {

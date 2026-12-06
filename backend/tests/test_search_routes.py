@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from backend.auth.dependencies import get_current_user
+from backend.auth.jwt_service import AuthTokenPayload
 from backend.db.models import PricingCatalogTable
 from backend.main import app
 
@@ -91,6 +94,42 @@ async def test_search_cards_short_query_returns_422(async_client: AsyncClient) -
     response = await async_client.get("/api/search/cards", params={"query": "C"})
 
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_search_scrydex_returns_named_matches(async_client: AsyncClient) -> None:
+    matches = [
+        {
+            "id": "sv3-16",
+            "name": "Pidgey",
+            "number": "16",
+            "set_name": "Paldea Evolved",
+            "pricing": 0.2,
+            "image_url": "https://images.example/pidgey.jpg",
+            "language": "English",
+        }
+    ]
+    with patch("backend.api.search_routes.search_named_cards", new=AsyncMock(return_value=matches)):
+        response = await async_client.get("/api/search/scrydex", params={"query": "Pidgey"})
+
+    assert response.status_code == 200
+    assert response.json()["results"][0]["name"] == "Pidgey"
+
+
+@pytest.mark.asyncio
+async def test_search_scrydex_rejects_non_collector(async_client: AsyncClient) -> None:
+    app.dependency_overrides[get_current_user] = lambda: AuthTokenPayload(
+        sub="test-user",
+        email="tester@example.com",
+        display_name="Test User",
+        role="na",
+        exp=4_102_444_800,
+    )
+
+    response = await async_client.get("/api/search/scrydex", params={"query": "Pidgey"})
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Insufficient role for this action."
 
 
 @pytest.mark.asyncio(loop_scope="session")

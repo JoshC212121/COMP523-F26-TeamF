@@ -7,6 +7,7 @@ import { CollectionScreen } from "./screens/CollectionScreen";
 import { ProfileScreen } from "./screens/ProfileScreen";
 import { SignInScreen } from "./screens/SignInScreen";
 import { getCollectionRepository } from "./repositories/collectionRepository";
+import { useAppraisal } from "./hooks/useAppraisal";
 import { useAuthSession } from "./hooks/useAuthSession";
 import { CollectionCard, Screen, ThemeMode } from "./types/app";
 
@@ -32,6 +33,13 @@ export default function App() {
   });
 
   const isDark = theme === "dark";
+  const appraisal = useAppraisal(authToken);
+
+  useEffect(() => {
+    if (!authToken) {
+      appraisal.resetAppraisal();
+    }
+  }, [authToken, appraisal.resetAppraisal]);
 
   useEffect(() => {
     if (!authToken) {
@@ -139,12 +147,14 @@ export default function App() {
       ) : null}
       {screen === "appraise" && authUser && authUser.role !== "na" ? (
         <AppraiseScreen
+          appraisal={appraisal}
           authToken={authToken}
           onCollectionAdded={handleCollectionChanged}
         />
       ) : null}
       {screen === "collection" && authUser && authUser.role !== "na" ? (
         <CollectionScreen
+          authToken={authToken}
           cards={collectionCards}
           onCardQuantityChange={handleUpdateCollectionQuantity}
           onRemoveCard={handleRemoveCollectionCard}

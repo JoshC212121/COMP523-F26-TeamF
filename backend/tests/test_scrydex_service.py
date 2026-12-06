@@ -12,6 +12,7 @@ from backend.services.scrydex_service import (
     collector_number,
     lookup_card,
     near_mint_market_usd,
+    search_named_cards,
 )
 
 
@@ -116,6 +117,38 @@ async def test_lookup_card_returns_several_printings() -> None:
 
 
 @pytest.mark.asyncio
+async def test_lookup_card_does_not_keep_a_printing_with_the_wrong_number() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "/vision/" not in str(request.url)
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    _priced_card("wrong-1", "Charizard", "4", 100.0),
+                    _priced_card("wrong-2", "Charizard", "6", 20.0),
+                ]
+            },
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with patch.dict("os.environ", {"SCRYDEX_API_KEY": "test-key", "SCRYDEX_TEAM_ID": "team-1"}), patch(
+        "backend.services.scrydex_service._read_cached", new=AsyncMock(return_value=None)
+    ), patch("backend.services.scrydex_service._write_cached", new=AsyncMock()) as write_cached:
+        lookup = await lookup_card(
+            CardIdentity(name="Charizard", card_number="168", language="English"),
+            b"crop",
+            client,
+        )
+
+    assert lookup.scrydex_id is None
+    assert lookup.image_url is None
+    assert lookup.matches is not None
+    assert [match["id"] for match in lookup.matches] == ["wrong-1", "wrong-2"]
+    write_cached.assert_not_awaited()
+    await client.aclose()
+
+
+@pytest.mark.asyncio
 async def test_lookup_card_uses_vision_only_after_search_misses() -> None:
     calls: list[str] = []
 
@@ -167,3 +200,24 @@ async def test_lookup_card_stops_on_rejected_credentials() -> None:
                 client,
             )
     await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_search_named_cards_returns_scrydex_matches() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["q"] == 'name:"Pidgey"'
+        return httpx.Response(
+            200,
+            json={"data": [_priced_card("sv3-16", "Pidgey", "16", 0.2)]},
+        )
+
+    real_client = httpx.AsyncClient
+    with patch.dict("os.environ", {"SCRYDEX_API_KEY": "test-key", "SCRYDEX_TEAM_ID": "team"}), patch(
+        "backend.services.scrydex_service.httpx.AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
+    ):
+        matches = await search_named_cards("Pidgey")
+
+    assert matches[0]["name"] == "Pidgey"
+    assert matches[0]["set_name"] == "Base Set"
+    assert matches[0]["pricing"] == 0.2

@@ -62,6 +62,13 @@ def scrydex_headers() -> dict[str, str] | None:
     return {"X-Api-Key": api_key, "X-Team-ID": team_id}
 
 
+def _same_collector_number(requested: str | None, found: str | None) -> bool:
+    wanted = collector_number(requested)
+    if not wanted:
+        return True
+    return collector_number(found) == wanted
+
+
 def collector_number(card_number: str | None) -> str | None:
     if not card_number:
         return None
@@ -172,6 +179,29 @@ def cache_key(identity: CardIdentity) -> str:
     return f"{name}|{number}|{language}"
 
 
+async def search_named_cards(query: str) -> list[dict]:
+    """Search Scrydex by card name and return match dicts for the app to show."""
+
+    headers = scrydex_headers()
+    if headers is None:
+        raise RuntimeError(
+            "Scrydex is not configured. Add SCRYDEX_API_KEY and SCRYDEX_TEAM_ID to the server environment."
+        )
+
+    safe = query.replace('"', "").strip()
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        response = await client.get(
+            f"{SCRYDEX_API}/pokemon/v1/cards",
+            headers=headers,
+            params={"q": f'name:"{safe}"', "page_size": 12, "include": "prices"},
+        )
+    if response.status_code in {401, 403}:
+        raise ScrydexAuthError(response.text)
+    if response.status_code >= 400:
+        raise RuntimeError(f"Scrydex search failed ({response.status_code}).")
+    return [_match_dict(card) for card in cards_from_search(response.json()) if card.get("id")]
+
+
 async def lookup_card(
     identity: CardIdentity,
     crop_jpeg: bytes,
@@ -189,7 +219,11 @@ async def lookup_card(
     key = cache_key(identity)
     cached = await _read_cached(key)
     if cached is not None:
-        return ScrydexLookup.from_payload(cached)
+        cached_lookup = ScrydexLookup.from_payload(cached)
+        if cached_lookup.scrydex_id and _same_collector_number(
+            identity.card_number, cached_lookup.number
+        ):
+            return cached_lookup
 
     number = collector_number(identity.card_number)
     queries = [build_card_query(identity.name, number, identity.language, include_number=True)]
@@ -201,6 +235,7 @@ async def lookup_card(
             queries.append(broader)
 
     last_warning = "No Scrydex card matched this crop."
+    fallback_cards: list[dict] | None = None
     for query in queries:
         response = await client.get(
             f"{SCRYDEX_API}/pokemon/v1/cards",
@@ -213,10 +248,32 @@ async def lookup_card(
             last_warning = f"Scrydex search failed ({response.status_code})."
             continue
         cards = cards_from_search(response.json())
-        if cards:
-            lookup = lookup_from_cards(cards, identity)
+        if not cards:
+            continue
+        lookup = lookup_from_cards(cards, identity)
+        if number and not _same_collector_number(identity.card_number, lookup.number):
+            fallback_cards = cards
+            continue
+        if not number and lookup.matches:
+            return ScrydexLookup(
+                name=identity.name,
+                language=identity.language,
+                matches=lookup.matches,
+                warning="Several printings matched this name.",
+            )
+        if lookup.scrydex_id:
             await _write_cached(key, lookup)
             return lookup
+        fallback_cards = cards
+
+    if fallback_cards:
+        return ScrydexLookup(
+            name=identity.name,
+            number=identity.card_number,
+            language=identity.language,
+            matches=[_match_dict(card) for card in fallback_cards],
+            warning="None of the name matches had the collector number read from the card.",
+        )
 
     vision = await _identify_with_vision(client, headers, crop_jpeg, identity)
     if vision is not None:
@@ -224,6 +281,25 @@ async def lookup_card(
         return vision
 
     return ScrydexLookup(warning=last_warning)
+
+
+async def identify_photo(image_bytes: bytes) -> ScrydexLookup | None:
+    """Identify a card from the photo when the Gemini read is unavailable."""
+
+    headers = scrydex_headers()
+    if headers is None:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            return await _identify_with_vision(
+                client,
+                headers,
+                image_bytes,
+                CardIdentity(name="Unknown"),
+            )
+    except httpx.HTTPError:
+        logger.warning("Scrydex Vision could not be reached")
+        return None
 
 
 async def _identify_with_vision(

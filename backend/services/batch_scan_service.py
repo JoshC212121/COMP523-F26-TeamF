@@ -9,7 +9,9 @@ import os
 import time
 from datetime import datetime, timezone
 
+import cv2
 import httpx
+import numpy as np
 from dotenv import load_dotenv
 from fastapi import HTTPException, status
 from google import genai
@@ -71,6 +73,36 @@ async def identify_cards_from_image(image_bytes: bytes) -> BatchScanResultModel:
     )
 
 
+async def identify_single_crop(image_bytes: bytes) -> BatchDetectedCardModel:
+    """Identify one user-adjusted crop without running card detection again."""
+
+    image = cv2.imdecode(np.frombuffer(image_bytes, np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError("Could not read that image.")
+
+    height, width = image.shape[:2]
+    resized = cv2.resize(image, (630, 880), interpolation=cv2.INTER_AREA)
+    ok, encoded = cv2.imencode(".jpg", resized, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    if not ok:
+        raise ValueError("Could not read that image.")
+    jpeg = encoded.tobytes()
+    identity = (await identify_crops([jpeg]))[0]
+
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        if _is_unidentified(identity):
+            lookup = ScrydexLookup(warning="This crop could not be identified.")
+        else:
+            try:
+                lookup = await lookup_card(identity, jpeg, client)
+            except ScrydexAuthError:
+                lookup = ScrydexLookup(warning="Scrydex rejected the API key or team id.")
+            except httpx.HTTPError:
+                logger.warning("Scrydex request failed for an adjusted crop")
+                lookup = ScrydexLookup(warning="Scrydex could not be reached.")
+
+    return _to_detected_card(0, [0, 0, float(width), float(height)], identity, lookup)
+
+
 async def identify_crops(crops: list[bytes]) -> list[CardIdentity]:
     return await asyncio.to_thread(_identify_sync, crops)
 
@@ -94,8 +126,8 @@ def _identify_sync(crops: list[bytes]) -> list[CardIdentity]:
         "and language spelled out."
     )
     response = None
-    last_transport_error: Exception | None = None
-    for attempt in range(2):
+    last_error: Exception | None = None
+    for attempt in range(3):
         try:
             response = client.models.generate_content(
                 model=GEMINI_MODEL,
@@ -111,21 +143,25 @@ def _identify_sync(crops: list[bytes]) -> list[CardIdentity]:
                 ),
             )
             break
-        except errors.ServerError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="The scan service is temporarily down. Use search or try again later.",
-            ) from exc
-        except httpx.TransportError as exc:
-            last_transport_error = exc
-            logger.warning("Gemini request failed to connect (attempt %s)", attempt + 1)
-            if attempt == 0:
+        except (errors.ServerError, httpx.TransportError) as exc:
+            last_error = exc
+            logger.warning(
+                "Gemini batch scan failed (attempt %s/3): %s",
+                attempt + 1,
+                exc,
+            )
+            if attempt < 2:
                 time.sleep(0.4)
     if response is None:
+        detail = (
+            "The scan service is temporarily down. Use search or try again later."
+            if isinstance(last_error, errors.ServerError)
+            else "The scan service could not be reached. Try again in a moment."
+        )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The scan service could not be reached. Try again in a moment.",
-        ) from last_transport_error
+            detail=detail,
+        ) from last_error
 
     if not response.text:
         raise HTTPException(

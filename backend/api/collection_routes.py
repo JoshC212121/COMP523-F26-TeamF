@@ -17,6 +17,7 @@ from pydantic import Field
 from ..auth.dependencies import require_roles
 from ..db.dependencies import CollectionRepositoryDI
 from ..auth.jwt_service import AuthTokenPayload
+from ..services.card_color_service import accents_for_images
 from ..services.collection_service import (
     AddCollectionItemInput,
     AddToCollectionResult,
@@ -45,6 +46,14 @@ class UpdateQuantityRequest(BaseModel):
     quantity: int = Field(ge=0)
 
 
+class CardColorsRequest(BaseModel):
+    images: list[str] = Field(default_factory=list, max_length=40)
+
+
+class CardColorsResponse(BaseModel):
+    colors: dict[str, str | None]
+
+
 @router.get(
     "/",
     response_model=CollectionSummary,
@@ -56,6 +65,20 @@ async def get_collection(
         require_roles("collector", "admin")),
 ) -> CollectionSummary:
     return await get_collection_for_user(current_user.sub, repository)
+
+
+@router.post(
+    "/colors",
+    response_model=CardColorsResponse,
+    summary="Sample a frame color for collection card images",
+)
+async def collection_card_colors(
+        payload: CardColorsRequest,
+    current_user: AuthTokenPayload = Depends(
+        require_roles("collector", "admin")),
+) -> CardColorsResponse:
+    _ = current_user
+    return CardColorsResponse(colors=await accents_for_images(payload.images))
 
 
 @router.post(
