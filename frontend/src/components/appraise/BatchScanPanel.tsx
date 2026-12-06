@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { PointerEvent, useEffect, useRef, useState } from "react";
+import { CardCorrectionSearch } from "./CardCorrectionSearch";
 import { getCollectionRepository } from "../../repositories/collectionRepository";
+import { identifyCrop } from "../../repositories/scanRepository";
 import { BatchCardOption, BatchDetectedCard, BatchScanResult } from "../../types/app";
+import { cropImageBlob } from "../../utils/cropImage";
 import { formatCurrency } from "../../utils/format";
 
 type BatchScanPanelProps = {
@@ -12,6 +15,18 @@ type BatchScanPanelProps = {
 };
 
 const collectionRepository = getCollectionRepository();
+
+function optionFromDetected(card: BatchDetectedCard): BatchCardOption {
+  return {
+    id: card.scrydex_id || `crop-${card.index}`,
+    name: card.card.name,
+    number: card.card.card_number,
+    set_name: card.set_name ?? "Unknown Set",
+    pricing: card.pricing,
+    image_url: card.image_url ?? "",
+    language: card.card.language,
+  };
+}
 
 function isNamed(name: string) {
   const normalized = name.trim().toLowerCase();
@@ -46,28 +61,227 @@ export function BatchScanPanel({
   result,
 }: BatchScanPanelProps) {
   const [selectedIds, setSelectedIds] = useState<Record<number, string>>({});
+  const [corrections, setCorrections] = useState<Record<number, BatchCardOption>>({});
+  const [boxes, setBoxes] = useState<Record<number, number[]>>({});
+  const [addedCards, setAddedCards] = useState<BatchDetectedCard[]>([]);
+  const [draftBox, setDraftBox] = useState<number[] | null>(null);
+  const [checkingIndex, setCheckingIndex] = useState<number | null>(null);
+  const [cropNotes, setCropNotes] = useState<Record<number, string>>({});
   const [included, setIncluded] = useState<Record<number, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedCount, setSavedCount] = useState<number | null>(null);
+  const photoRef = useRef<HTMLDivElement | null>(null);
+  const nextIndexRef = useRef(0);
+  const dragRef = useRef<{
+    index: number;
+    pointerId: number;
+    originX: number;
+    originY: number;
+    box: number[];
+    latest: number[];
+    mode: "move" | "resize";
+  } | null>(null);
+  const drawRef = useRef<{
+    pointerId: number;
+    originX: number;
+    originY: number;
+    latest: number[];
+  } | null>(null);
+
+  useEffect(() => {
+    setAddedCards([]);
+    nextIndexRef.current = result.cards.reduce((max, card) => Math.max(max, card.index), -1) + 1;
+  }, [result]);
+
+  const cards = [...result.cards, ...addedCards];
+
+  function boxFor(card: BatchDetectedCard) {
+    return boxes[card.index] ?? card.box;
+  }
+
+  function boxStyle(box: number[]) {
+    const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = box;
+    return {
+      left: `${(x1 / result.image_width) * 100}%`,
+      top: `${(y1 / result.image_height) * 100}%`,
+      width: `${((x2 - x1) / result.image_width) * 100}%`,
+      height: `${((y2 - y1) / result.image_height) * 100}%`,
+    };
+  }
+
+  function choiceForCard(card: BatchDetectedCard) {
+    return corrections[card.index] ?? choiceFor(card, selectedIds[card.index]);
+  }
 
   function cardIncluded(card: BatchDetectedCard) {
     if (card.index in included) {
       return included[card.index];
     }
-    return isNamed(resolvedCard(card, choiceFor(card, selectedIds[card.index])).name);
+    return isNamed(resolvedCard(card, choiceForCard(card)).name);
   }
 
-  const selectedCount = result.cards.filter(cardIncluded).length;
+  function imagePoint(event: PointerEvent<HTMLElement>) {
+    const rect = photoRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0 || rect.height === 0) {
+      return [0, 0];
+    }
+    return [
+      ((event.clientX - rect.left) / rect.width) * result.image_width,
+      ((event.clientY - rect.top) / rect.height) * result.image_height,
+    ];
+  }
+
+  function startDrag(
+    event: PointerEvent<HTMLElement>,
+    card: BatchDetectedCard,
+    mode: "move" | "resize",
+    captureTarget: HTMLElement,
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    captureTarget.setPointerCapture(event.pointerId);
+    const [x, y] = imagePoint(event);
+    const box = boxFor(card);
+    dragRef.current = {
+      index: card.index,
+      pointerId: event.pointerId,
+      originX: x,
+      originY: y,
+      box: [...box],
+      latest: [...box],
+      mode,
+    };
+  }
+
+  function moveDrag(event: PointerEvent<HTMLElement>) {
+    const drag = dragRef.current;
+    if (!drag || event.pointerId !== drag.pointerId) {
+      return;
+    }
+    const [x, y] = imagePoint(event);
+    const [x1, y1, x2, y2] = drag.box;
+    let next: number[];
+    if (drag.mode === "resize") {
+      const nextX2 = Math.max(x1 + 40, Math.min(result.image_width, x2 + (x - drag.originX)));
+      const nextY2 = Math.max(y1 + 40, Math.min(result.image_height, y2 + (y - drag.originY)));
+      next = [x1, y1, nextX2, nextY2];
+    } else {
+      const width = x2 - x1;
+      const height = y2 - y1;
+      const nextX1 = Math.max(0, Math.min(result.image_width - width, x1 + (x - drag.originX)));
+      const nextY1 = Math.max(0, Math.min(result.image_height - height, y1 + (y - drag.originY)));
+      next = [nextX1, nextY1, nextX1 + width, nextY1 + height];
+    }
+    drag.latest = next;
+    setBoxes((current) => ({ ...current, [drag.index]: next }));
+  }
+
+  async function finishDrag(event: PointerEvent<HTMLElement>) {
+    const drag = dragRef.current;
+    if (!drag || event.pointerId !== drag.pointerId) {
+      return;
+    }
+    dragRef.current = null;
+    const [x1, y1, x2, y2] = drag.box;
+    const [nx1, ny1, nx2, ny2] = drag.latest;
+    const moved = Math.abs(nx1 - x1) + Math.abs(ny1 - y1) + Math.abs(nx2 - x2) + Math.abs(ny2 - y2);
+    if (moved < 4) {
+      return;
+    }
+    await identifyBox(drag.index, drag.latest);
+  }
+
+  function startDraw(event: PointerEvent<HTMLDivElement>) {
+    if (dragRef.current || drawRef.current) {
+      return;
+    }
+    if ((event.target as HTMLElement).closest(".batch-photo__box")) {
+      return;
+    }
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const [x, y] = imagePoint(event);
+    const box = [
+      Math.max(0, Math.min(result.image_width, x)),
+      Math.max(0, Math.min(result.image_height, y)),
+      Math.max(0, Math.min(result.image_width, x)),
+      Math.max(0, Math.min(result.image_height, y)),
+    ];
+    drawRef.current = { pointerId: event.pointerId, originX: box[0], originY: box[1], latest: box };
+    setDraftBox(box);
+  }
+
+  function moveDraw(event: PointerEvent<HTMLDivElement>) {
+    const draw = drawRef.current;
+    if (!draw || event.pointerId !== draw.pointerId) {
+      return;
+    }
+    const [x, y] = imagePoint(event);
+    const x1 = Math.max(0, Math.min(draw.originX, x));
+    const y1 = Math.max(0, Math.min(draw.originY, y));
+    const x2 = Math.min(result.image_width, Math.max(draw.originX, x));
+    const y2 = Math.min(result.image_height, Math.max(draw.originY, y));
+    draw.latest = [x1, y1, x2, y2];
+    setDraftBox(draw.latest);
+  }
+
+  async function finishDraw(event: PointerEvent<HTMLDivElement>) {
+    const draw = drawRef.current;
+    if (!draw || event.pointerId !== draw.pointerId) {
+      return;
+    }
+    drawRef.current = null;
+    const box = draw.latest;
+    setDraftBox(null);
+    if (box[2] - box[0] < 40 || box[3] - box[1] < 40) {
+      return;
+    }
+    const index = nextIndexRef.current;
+    nextIndexRef.current += 1;
+    setAddedCards((current) => [
+      ...current,
+      { index, box, card: { name: "Unknown" }, pricing: 0 },
+    ]);
+    await identifyBox(index, box);
+  }
+
+  function applyCorrection(index: number, option: BatchCardOption) {
+    setCorrections((current) => ({ ...current, [index]: option }));
+    setSelectedIds((current) => ({ ...current, [index]: option.id }));
+    setIncluded((current) => ({ ...current, [index]: isNamed(option.name) }));
+  }
+
+  async function identifyBox(index: number, box: number[]) {
+    if (!previewUrl || !authToken) {
+      return;
+    }
+    setCheckingIndex(index);
+    setCropNotes((current) => ({ ...current, [index]: "" }));
+    try {
+      const blob = await cropImageBlob(previewUrl, box, result.image_width, result.image_height);
+      const identified = await identifyCrop(authToken, blob);
+      applyCorrection(index, optionFromDetected(identified));
+    } catch (caught) {
+      setCropNotes((current) => ({
+        ...current,
+        [index]: caught instanceof Error ? caught.message : "Could not identify that crop.",
+      }));
+    } finally {
+      setCheckingIndex(null);
+    }
+  }
+
+  const selectedCount = cards.filter(cardIncluded).length;
 
   async function addSelected() {
     setSaving(true);
     setSaveError(null);
     setSavedCount(null);
     try {
-      const chosen = result.cards.filter(cardIncluded);
+      const chosen = cards.filter(cardIncluded);
       for (const card of chosen) {
-        const resolved = resolvedCard(card, choiceFor(card, selectedIds[card.index]));
+        const resolved = resolvedCard(card, choiceForCard(card));
         await collectionRepository.addScanToCollection(authToken, {
           name: resolved.name,
           set: resolved.set,
@@ -107,7 +321,7 @@ export function BatchScanPanel({
           <div>
             <p className="panel__eyebrow">Batch scan</p>
             <h2>
-              {result.cards.length} card{result.cards.length === 1 ? "" : "s"}
+              {cards.length} card{cards.length === 1 ? "" : "s"}
             </h2>
           </div>
           <button className="report-modal__close" onClick={onClose} type="button">
@@ -123,30 +337,50 @@ export function BatchScanPanel({
 
         {previewUrl ? (
           <div className="batch-photo">
-            <img alt="Scanned cards" src={previewUrl} />
-            {result.cards.map((card) => {
-              const [x1 = 0, y1 = 0, x2 = 0, y2 = 0] = card.box;
+            <p className="batch-photo__hint">
+              Drag on the photo to draw a box around a missed card. Drag a box to move it. The corner changes its size.
+            </p>
+            <div
+              className="batch-photo__frame"
+              onPointerCancel={(event) => void finishDraw(event)}
+              onPointerDown={startDraw}
+              onPointerMove={moveDraw}
+              onPointerUp={(event) => void finishDraw(event)}
+              ref={photoRef}
+            >
+            <img alt="Scanned cards" draggable={false} src={previewUrl} />
+            {draftBox ? (
+              <div className="batch-photo__box batch-photo__box--draft" style={boxStyle(draftBox)} />
+            ) : null}
+            {cards.map((card) => {
               return (
                 <div
                   className="batch-photo__box"
                   key={card.index}
-                  style={{
-                    left: `${(x1 / result.image_width) * 100}%`,
-                    top: `${(y1 / result.image_height) * 100}%`,
-                    width: `${((x2 - x1) / result.image_width) * 100}%`,
-                    height: `${((y2 - y1) / result.image_height) * 100}%`,
-                  }}
+                  onPointerDown={(event) => startDrag(event, card, "move", event.currentTarget)}
+                  onPointerMove={moveDrag}
+                  onPointerUp={(event) => void finishDrag(event)}
+                  style={boxStyle(boxFor(card))}
                 >
                   <span>{card.index + 1}</span>
+                  <button
+                    aria-label={`Resize card ${card.index + 1}`}
+                    className="batch-photo__handle"
+                    onPointerDown={(event) =>
+                      startDrag(event, card, "resize", event.currentTarget.parentElement as HTMLElement)
+                    }
+                    type="button"
+                  />
                 </div>
               );
             })}
+            </div>
           </div>
         ) : null}
 
         <ul className="batch-card-list">
-          {result.cards.map((card) => {
-            const choice = choiceFor(card, selectedIds[card.index]);
+          {cards.map((card) => {
+            const choice = choiceForCard(card);
             const resolved = resolvedCard(card, choice);
             const matches = card.matches ?? [];
             return (
@@ -178,16 +412,22 @@ export function BatchScanPanel({
                     {resolved.language ? ` · ${resolved.language}` : ""}
                   </p>
                   <p>{formatCurrency("USD", resolved.price)}</p>
-                  {matches.length > 1 ? (
+                  {matches.length > 1 && !corrections[card.index] ? (
                     <label>
                       Printing
                       <select
-                        onChange={(event) =>
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setCorrections((current) => {
+                            const next = { ...current };
+                            delete next[card.index];
+                            return next;
+                          });
                           setSelectedIds((current) => ({
                             ...current,
-                            [card.index]: event.target.value,
-                          }))
-                        }
+                            [card.index]: value,
+                          }));
+                        }}
                         value={choice?.id ?? ""}
                       >
                         {matches.map((match) => (
@@ -199,7 +439,17 @@ export function BatchScanPanel({
                       </select>
                     </label>
                   ) : null}
-                  {card.warning ? <p className="batch-card__warning">{card.warning}</p> : null}
+                  {checkingIndex === card.index ? <p>Checking this crop...</p> : null}
+                  {cropNotes[card.index] ? (
+                    <p className="batch-card__warning">{cropNotes[card.index]}</p>
+                  ) : null}
+                  {!corrections[card.index] && card.warning ? (
+                    <p className="batch-card__warning">{card.warning}</p>
+                  ) : null}
+                  <CardCorrectionSearch
+                    authToken={authToken}
+                    onSelect={(option) => applyCorrection(card.index, option)}
+                  />
                 </div>
               </li>
             );

@@ -252,6 +252,16 @@ Manual test case 7: API unavailable.
 - Input: Stop the backend container or disconnect the frontend from the API, then attempt a search, scan, or collection action.
 - Expected output: The frontend displays an error state and remains usable. It should not show a blank page or uncaught runtime exception.
 
+Manual test case 8: Camera capture.
+
+- Input: On a phone, or in a narrow browser window, open Appraise while signed in as a collector. Allow the camera prompt, then capture one card.
+- Expected output: The live camera stays on the appraise screen. After capture, the app shows a card name, set, number, and price, or a clear error if the scan service is down. Denying the camera prompt shows an error the user can act on, and the page does not go blank.
+
+Manual test case 9: Non-admin access.
+
+- Input: Sign in with an account whose role is `na`, then try to open Collection, Appraise, and Admin. Separately, sign in as a collector and open Admin.
+- Expected output: The `na` account sees the access-required screen instead of collection or appraisal data. A collector can use Appraise and Collection. A collector who opens Admin stays on a non-admin screen. Admin tools are visible only for an `admin` role.
+
 ### Error and Data-Specific Conditions We Actually Cover
 
 The current automated and manual plan specifically covers:
@@ -267,6 +277,21 @@ The current automated and manual plan specifically covers:
 - Empty repository data and repository not-found behavior.
 - Postgres create/read/update/delete paths for users, collections, and pricing catalog records.
 - Frontend API failures, unauthenticated repository calls, and rendered empty/error states.
+
+### Recorded runs: camera and non-admin
+
+Automated stand-in for manual cases 8 and 9, run on December 2, 2026. A physical camera capture and a signed-in `na` account were not exercised in a browser during this run. Postgres was not listening on port 5432, so the database-backed search route tests were not part of this run.
+
+Camera:
+
+- `frontend/src/components/appraise/AppraiseComponents.test.tsx` covers `LiveCameraPanel`: starting the camera, a denied camera, a missing camera, capture, and search from the camera screen. Result: passed.
+
+Non-admin:
+
+- `frontend/src/hooks/useAuthSession.test.tsx` covers an unsigned-in user being sent back to sign-in, and a collector being kept out of Admin. Result: passed.
+- `frontend/src/screens/BasicScreens.test.tsx` covers the access-required screen. Result: passed.
+- `backend/tests/test_search_routes.py::test_search_scrydex_rejects_non_collector` checks that a role of `na` receives `403` on `GET /api/search/scrydex`. Result: passed.
+- `backend/tests/test_collection_routes.py::test_collection_route_forbidden_for_non_collector_role` checks that a role of `na` receives `403` on `GET /api/collection/`. Result: passed.
 
 ### Current Limitations
 

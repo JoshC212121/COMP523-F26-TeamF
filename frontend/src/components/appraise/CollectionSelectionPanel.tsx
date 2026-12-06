@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { CollectionCard } from "../../types/app";
 import { formatCurrency } from "../../utils/format";
 
@@ -15,10 +16,20 @@ export function CollectionSelectionPanel({
   onClose,
 }: CollectionSelectionPanelProps) {
   const totalHeld = card.price * card.quantity;
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
 
   function handleAdjustQuantity(delta: number) {
     const nextQuantity = Math.max(0, card.quantity + delta);
     onQuantityChange(nextQuantity);
+  }
+
+  function handleConfirmRemove() {
+    if (card.quantity > 1) {
+      onQuantityChange(card.quantity - 1);
+      setConfirmingRemove(false);
+      return;
+    }
+    onRemove();
   }
 
   return (
@@ -86,10 +97,26 @@ export function CollectionSelectionPanel({
                 +
               </button>
             </div>
-            <button className="danger-button appraisal-cta" onClick={onRemove} type="button">
-              <TrashIcon />
-              Remove
-            </button>
+            {confirmingRemove ? (
+              <div className="remove-confirm">
+                <p>{card.quantity > 1 ? "Remove one copy?" : "Remove this card?"}</p>
+                <button onClick={() => setConfirmingRemove(false)} type="button">
+                  Cancel
+                </button>
+                <button className="danger-button" onClick={handleConfirmRemove} type="button">
+                  {card.quantity > 1 ? "Remove one" : "Remove card"}
+                </button>
+              </div>
+            ) : (
+              <button
+                className="danger-button appraisal-cta"
+                onClick={() => setConfirmingRemove(true)}
+                type="button"
+              >
+                <TrashIcon />
+                Remove
+              </button>
+            )}
           </div>
         </div>
       </div>

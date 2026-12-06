@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import cv2
 import httpx
+import numpy as np
 import pytest
 from fastapi import HTTPException
 
@@ -11,6 +13,7 @@ from backend.services.batch_scan_service import (
     _parse_identities,
     identify_cards_from_image,
     identify_crops,
+    identify_single_crop,
 )
 from backend.services.card_detect_service import DetectedCrop, DetectedPhoto
 from backend.services.scrydex_service import ScrydexAuthError, ScrydexLookup
@@ -120,6 +123,33 @@ async def test_identify_crops_maps_server_error_to_unavailable() -> None:
             await identify_crops([b"one"])
 
     assert caught.value.status_code == 503
+    assert caught.value.detail == "The scan service is temporarily down. Use search or try again later."
+    assert client.models.generate_content.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_identify_crops_retries_a_temporary_server_error() -> None:
+    from google.genai import errors
+
+    response = MagicMock()
+    response.text = '[{"name": "Pikachu", "card_number": "58", "language": "English"}]'
+    client = MagicMock()
+    client.models.generate_content.side_effect = [
+        errors.ServerError(503, {"error": {"message": "temporarily unavailable"}}),
+        response,
+    ]
+
+    with patch("backend.services.batch_scan_service.load_dotenv"), patch.dict(
+        "os.environ", {"GEMINI_API_KEY": "test-key"}
+    ), patch(
+        "backend.services.batch_scan_service.genai.Client", return_value=client
+    ), patch(
+        "backend.services.batch_scan_service.types.Part.from_bytes", return_value="part"
+    ):
+        identities = await identify_crops([b"one"])
+
+    assert identities[0].name == "Pikachu"
+    assert client.models.generate_content.call_count == 2
 
 
 @pytest.mark.asyncio
@@ -138,7 +168,7 @@ async def test_identify_crops_retries_a_connection_error_once() -> None:
         "backend.services.batch_scan_service.genai.Client", return_value=client
     ), patch(
         "backend.services.batch_scan_service.types.Part.from_bytes", return_value="part"
-    ), patch("backend.services.batch_scan_service.time.sleep"):
+    ):
         identities = await identify_crops([b"one"])
 
     assert identities[0].name == "Pikachu"
@@ -156,13 +186,79 @@ async def test_identify_crops_reports_unreachable_after_connection_retries() -> 
         "backend.services.batch_scan_service.genai.Client", return_value=client
     ), patch(
         "backend.services.batch_scan_service.types.Part.from_bytes", return_value="part"
-    ), patch("backend.services.batch_scan_service.time.sleep"):
+    ):
         with pytest.raises(HTTPException) as caught:
             await identify_crops([b"one"])
 
     assert caught.value.status_code == 503
     assert caught.value.detail == "The scan service could not be reached. Try again in a moment."
     assert client.models.generate_content.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_identify_crops_tries_the_next_model_when_gemini_rejects_the_request() -> None:
+    from google.genai import errors
+
+    response = MagicMock()
+    response.text = '[{"name": "Pikachu", "card_number": "58", "language": "English"}]'
+    client = MagicMock()
+    client.models.generate_content.side_effect = [
+        errors.ClientError(
+            400,
+            {"error": {"code": 400, "status": "INVALID_ARGUMENT", "message": "bad argument"}},
+        ),
+        response,
+    ]
+
+    with patch("backend.services.batch_scan_service.load_dotenv"), patch.dict(
+        "os.environ", {"GEMINI_API_KEY": "test-key"}
+    ), patch(
+        "backend.services.batch_scan_service.genai.Client", return_value=client
+    ), patch(
+        "backend.services.batch_scan_service.types.Part.from_bytes", return_value="part"
+    ):
+        identities = await identify_crops([b"one"])
+
+    assert identities[0].name == "Pikachu"
+    calls = client.models.generate_content.call_args_list
+    assert calls[0].kwargs["model"] == "gemini-flash-lite-latest"
+    assert calls[0].kwargs["config"].thinking_config is None
+    assert calls[1].kwargs["model"] == "gemini-3.5-flash"
+
+
+@pytest.mark.asyncio
+async def test_identify_single_crop_prices_the_adjusted_image() -> None:
+    image = np.full((40, 30, 3), 255, dtype=np.uint8)
+    ok, encoded = cv2.imencode(".png", image)
+    assert ok
+
+    async def fake_identify(crops: list[bytes]) -> list[CardIdentity]:
+        assert len(crops) == 1
+        return [CardIdentity(name="Pidgey", card_number="16", language="English")]
+
+    async def fake_lookup(identity: CardIdentity, jpeg: bytes, client: object) -> ScrydexLookup:
+        _ = identity, jpeg, client
+        return ScrydexLookup(
+            name="Pidgey",
+            set_name="Paldea Evolved",
+            pricing=0.2,
+            image_url="https://images.example/pidgey.jpg",
+            scrydex_id="sv3-16",
+            number="16",
+            language="English",
+        )
+
+    with patch(
+        "backend.services.batch_scan_service.identify_crops", new=fake_identify
+    ), patch(
+        "backend.services.batch_scan_service.lookup_card", new=fake_lookup
+    ):
+        card = await identify_single_crop(encoded.tobytes())
+
+    assert card.card.name == "Pidgey"
+    assert card.set_name == "Paldea Evolved"
+    assert card.pricing == 0.2
+    assert card.scrydex_id == "sv3-16"
 
 
 def _gemini_client(text: str | None) -> MagicMock:

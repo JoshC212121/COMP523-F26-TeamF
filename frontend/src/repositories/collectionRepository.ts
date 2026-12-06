@@ -24,6 +24,10 @@ export type CollectionRepository = {
     quantity: number,
   ) => Promise<void>;
   removeCollectionCard: (authToken: string | null, cardId: string) => Promise<void>;
+  getCardColors: (
+    authToken: string | null,
+    images: string[],
+  ) => Promise<Record<string, string | null>>;
 };
 
 const apiCollectionRepository: CollectionRepository = {
@@ -105,6 +109,30 @@ const apiCollectionRepository: CollectionRepository = {
     if (!response.ok) {
       throw new Error("Failed to remove collection card.");
     }
+  },
+  async getCardColors(authToken, images) {
+    if (!authToken || images.length === 0) {
+      return {};
+    }
+
+    const colors: Record<string, string | null> = {};
+    for (let index = 0; index < images.length; index += 40) {
+      const chunk = images.slice(index, index + 40);
+      const response = await fetch(`${API_BASE_URL}/api/collection/colors`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ images: chunk }),
+      });
+      if (!response.ok) {
+        throw new Error("Failed to load card colors.");
+      }
+      const payload = (await response.json()) as { colors: Record<string, string | null> };
+      Object.assign(colors, payload.colors);
+    }
+    return colors;
   },
 };
 

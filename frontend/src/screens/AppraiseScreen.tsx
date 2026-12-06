@@ -4,7 +4,7 @@ import { BatchScanPanel } from "../components/appraise/BatchScanPanel";
 import { ResultsColumn } from "../components/appraise/ResultsColumn";
 import { UploadPanel } from "../components/appraise/UploadPanel";
 import { LiveCameraPanel } from "../components/appraise/LiveCameraPanel";
-import { useAppraisal } from "../hooks/useAppraisal";
+import { type AppraisalController } from "../hooks/useAppraisal";
 import { useIsMobile } from "../hooks/useIsMobile";
 import {
 	CardPricingMatch,
@@ -17,11 +17,13 @@ const SEARCH_PAGE_SIZE = 10;
 const FALLBACK_CARD_IMAGE_URL = "https://images.pokemontcg.io/sv03/203.png";
 
 type AppraiseScreenProps = {
+	appraisal: AppraisalController;
 	authToken: string | null;
 	onCollectionAdded?: () => void;
 };
 
 export function AppraiseScreen({
+	appraisal,
 	authToken,
 	onCollectionAdded,
 }: AppraiseScreenProps) {
@@ -37,7 +39,7 @@ export function AppraiseScreen({
 		resetAppraisal,
 		result,
 		setBatchMode,
-	} = useAppraisal(authToken);
+	} = appraisal;
 
 	const isMobile = useIsMobile();
 

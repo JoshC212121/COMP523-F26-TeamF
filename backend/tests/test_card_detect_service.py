@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 import pytest
 
-from backend.services.card_detect_service import detect_cards
+from backend.services.card_detect_service import CROP_MARGIN, _flatten, detect_cards
 
 
 def _jpeg(image: np.ndarray) -> bytes:
@@ -27,6 +27,19 @@ def test_detect_cards_finds_a_card_shaped_rectangle() -> None:
     assert photo.cards[0].jpeg.startswith(b"\xff\xd8")
 
 
+def test_detect_cards_finds_two_cards_separated_by_a_small_gap() -> None:
+    image = np.zeros((400, 700, 3), dtype=np.uint8)
+    image[40:216, 30:156] = 255
+    image[40:216, 164:290] = 255
+
+    photo = detect_cards(_jpeg(image))
+
+    assert photo.fallback is False
+    assert len(photo.cards) == 2
+    centers = sorted((card.box[0] + card.box[2]) / 2 for card in photo.cards)
+    assert centers[1] - centers[0] > 80
+
+
 def test_detect_cards_uses_the_whole_photo_when_nothing_matches() -> None:
     image = np.full((200, 300, 3), 40, dtype=np.uint8)
 
@@ -34,6 +47,22 @@ def test_detect_cards_uses_the_whole_photo_when_nothing_matches() -> None:
 
     assert photo.fallback is True
     assert photo.cards[0].box == (0, 0, 300, 200)
+
+
+def test_flatten_keeps_a_colored_ring_outside_the_detected_quad() -> None:
+    image = np.zeros((400, 400, 3), dtype=np.uint8)
+    image[90:310, 140:260] = (0, 0, 255)
+    image[100:300, 150:250] = 255
+    points = np.array(
+        [[150, 100], [250, 100], [250, 300], [150, 300]],
+        dtype="float32",
+    )
+
+    crop = cv2.imdecode(np.frombuffer(_flatten(image, points), np.uint8), cv2.IMREAD_COLOR)
+
+    assert crop is not None
+    red = (crop[:, :, 2] > 200) & (crop[:, :, 1] < 40) & (crop[:, :, 0] < 40)
+    assert int(red.sum()) > 50
 
 
 def test_detect_cards_rejects_undecodable_bytes() -> None:
@@ -91,7 +120,7 @@ def test_detect_cards_ignores_shapes_that_are_not_card_proportions() -> None:
     ("height", "width", "card_width", "card_height"),
     [
         (2000, 2000, 36, 50),
-        (800, 800, 540, 754),
+        (1000, 760, 680, 950),
     ],
     ids=["too-small-to-be-a-card", "too-large-probably-the-table"],
 )
@@ -131,11 +160,13 @@ def test_detect_cards_reports_boxes_in_the_original_photo_size() -> None:
     photo = detect_cards(_jpeg(image))
     x1, y1, x2, y2 = photo.cards[0].box
 
+    margin_x = 630 * CROP_MARGIN / 2
+    margin_y = 880 * CROP_MARGIN / 2
     assert (photo.width, photo.height) == (4000, 3000)
-    assert x1 == pytest.approx(1000, abs=15)
-    assert y1 == pytest.approx(800, abs=15)
-    assert x2 == pytest.approx(1630, abs=15)
-    assert y2 == pytest.approx(1680, abs=15)
+    assert x1 == pytest.approx(1000 - margin_x, abs=15)
+    assert y1 == pytest.approx(800 - margin_y, abs=15)
+    assert x2 == pytest.approx(1630 + margin_x, abs=15)
+    assert y2 == pytest.approx(1680 + margin_y, abs=15)
 
 
 @pytest.mark.xfail(

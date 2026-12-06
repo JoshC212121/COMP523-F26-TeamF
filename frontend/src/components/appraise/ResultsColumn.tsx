@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getCollectionRepository } from "../../repositories/collectionRepository";
-import { ScanResult } from "../../types/app";
+import { BatchCardOption, ScanResult } from "../../types/app";
 import { formatCurrency } from "../../utils/format";
+import { CardCorrectionSearch } from "./CardCorrectionSearch";
 import { EmptyReport } from "./EmptyReport";
 
 type ResultsColumnProps = {
@@ -29,19 +30,31 @@ export function ResultsColumn({
   const [collectionStatus, setCollectionStatus] = useState<
     "idle" | "loading" | "success" | "error"
   >("idle");
+  const [correction, setCorrection] = useState<BatchCardOption | null>(null);
+
+  useEffect(() => {
+    setCorrection(null);
+    setCollectionStatus("idle");
+  }, [result]);
+
+  const shownName = correction?.name ?? result?.card.name ?? "";
+  const shownSet = correction?.set_name ?? result?.set_name ?? "Pending";
+  const shownNumber = correction?.number ?? result?.card.card_number ?? "Pending";
+  const shownLanguage = correction?.language ?? result?.card.language ?? "Pending";
+  const shownPrice = correction?.pricing ?? result?.pricing ?? 0;
 
   async function handleAddToCollection() {
     setCollectionStatus("loading");
 
     try {
       await collectionRepository.addScanToCollection(authToken!, {
-        name: result!.card.name,
-        set: result!.set_name ?? "Unknown Set",
-        number: result!.card.card_number ?? "--",
-        price: result!.pricing,
-        image: result!.image_url ?? reportPreviewUrl,
-        language: result!.card.language,
-        pricing_catalog_id: result!.pricing_catalog_id,
+        name: shownName,
+        set: shownSet === "Pending" ? "Unknown Set" : shownSet,
+        number: shownNumber === "Pending" ? "--" : shownNumber,
+        price: shownPrice,
+        image: correction?.image_url || result!.image_url || reportPreviewUrl,
+        language: correction?.language ?? result!.card.language,
+        pricing_catalog_id: correction ? null : result!.pricing_catalog_id,
       });
 
       setCollectionStatus("success");
@@ -52,7 +65,7 @@ export function ResultsColumn({
     }
   }
 
-  const artSrc = result?.image_url ?? reportPreviewUrl;
+  const artSrc = correction?.image_url || result?.image_url || reportPreviewUrl;
 
   return (
     <article className="panel report-modal__panel results-column">
@@ -67,32 +80,39 @@ export function ResultsColumn({
           </div>
           <div className="appraisal-art">
             {artSrc ? (
-              <img alt={result.card.name} src={artSrc} />
+              <img alt={shownName} src={artSrc} />
             ) : (
               <div className="appraisal-art__placeholder">Card Art</div>
             )}
           </div>
           <div className="appraisal-details">
-            <h2 className="appraisal-name">{result.card.name}</h2>
+            <h2 className="appraisal-name">{shownName}</h2>
             <div className="appraisal-separator" />
             <dl className="appraisal-meta">
               <div className="appraisal-meta__row">
                 <dt>Set</dt>
-                <dd>{result.set_name ?? "Pending"}</dd>
+                <dd>{shownSet}</dd>
               </div>
               <div className="appraisal-meta__row">
                 <dt>Number</dt>
-                <dd>{result.card.card_number ?? "Pending"}</dd>
+                <dd>{shownNumber ?? "Pending"}</dd>
               </div>
               <div className="appraisal-meta__row">
                 <dt>Language</dt>
-                <dd>{result.card.language ?? "Pending"}</dd>
+                <dd>{shownLanguage ?? "Pending"}</dd>
               </div>
             </dl>
             <div className="appraisal-price">
               <span className="appraisal-price__label">Price</span>
-              <strong className="appraisal-price__value">{formatCurrency("USD", result.pricing)}</strong>
+              <strong className="appraisal-price__value">{formatCurrency("USD", shownPrice)}</strong>
             </div>
+            <CardCorrectionSearch
+              authToken={authToken}
+              onSelect={(option) => {
+                setCorrection(option);
+                setCollectionStatus("idle");
+              }}
+            />
             <div className="appraisal-actions">
               <div className="appraisal-actions__buttons">
                 {hasBackToSearchPage ? (

@@ -71,4 +71,18 @@ describe("CollectionGrid", () => {
     expect(screen.getByText("PSA 9")).toBeInTheDocument();
     expect(onSelectCard).toHaveBeenCalledTimes(3);
   });
+
+  it("paints the frame with a sampled card color", () => {
+    render(
+      <CollectionGrid
+        accents={{ "/pikachu.png": "#dc1e28" }}
+        cards={[...cards]}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Inspect Pikachu" })).toHaveStyle({
+      backgroundColor: "#dc1e28",
+      borderColor: "#dc1e28",
+    });
+  });
 });

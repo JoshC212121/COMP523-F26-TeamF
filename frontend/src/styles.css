@@ -56,6 +56,7 @@ img {
   --bg-elevated: rgba(14, 14, 22, 0.88);
   --bg-soft: rgba(255, 255, 255, 0.04);
   --bg-soft-strong: rgba(255, 255, 255, 0.08);
+  --collection-well: #242433;
   --border: rgba(255, 255, 255, 0.12);
   --text: #fafafa;
   --text-muted: rgba(255, 255, 255, 0.62);
@@ -81,6 +82,7 @@ img {
   --bg-elevated: rgba(255, 255, 255, 0.92);
   --bg-soft: #f7f6f2;
   --bg-soft-strong: #efede7;
+  --collection-well: #e3e0d8;
   --border: rgba(24, 24, 27, 0.08);
   --text: #18181b;
   --text-muted: rgba(39, 39, 42, 0.68);
@@ -998,13 +1000,23 @@ img {
   font-size: 0.9rem;
 }
 
+.collection-toolbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 16px;
+}
+
 .collection-search {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
   gap: 16px;
   flex-wrap: wrap;
-  margin: 0 0 16px;
+  margin: 0;
+  flex: 1;
+  min-width: 0;
 }
 
 .collection-search .search-field {
@@ -1044,6 +1056,67 @@ img {
 .collection-empty {
   margin: 18px 0;
   color: var(--text-muted);
+}
+
+.collection-view-toggle {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.collection-view-toggle button {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 8px 14px;
+}
+
+.collection-view-toggle button[aria-pressed="true"] {
+  background: var(--collection-well);
+  color: var(--text);
+}
+
+.collection-list {
+  display: grid;
+  gap: 10px;
+}
+
+.collection-list__row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1.4fr) minmax(0, 1fr) auto auto;
+  gap: 16px;
+  align-items: center;
+  padding: 12px;
+}
+
+.collection-list__thumb {
+  width: 56px;
+  height: 78px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--collection-well);
+}
+
+.collection-list__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.collection-list__name {
+  display: grid;
+  gap: 4px;
+}
+
+.collection-list__name span,
+.collection-list__row > span {
+  color: var(--text-muted);
+}
+
+.collection-sentinel {
+  height: 1px;
 }
 
 .upload-status {
@@ -2024,7 +2097,7 @@ select option {
 }
 
 .collection-card {
-  padding: 0;
+  padding: 12px 12px 0;
   overflow: hidden;
 }
 
@@ -2047,7 +2120,7 @@ select option {
   position: relative;
   aspect-ratio: 5 / 7;
   min-height: 180px;
-  background: var(--bg-soft);
+  background: var(--collection-well);
 }
 
 .collection-card__image img {
@@ -2083,6 +2156,8 @@ select option {
 
 .collection-card__body {
   padding: 16px;
+  background: var(--bg);
+  margin: 12px -12px 0;
 }
 
 .collection-card__body p {
@@ -2463,10 +2538,19 @@ select option {
     max-height: 180px;
   }
 
+  .collection-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
   .collection-search {
     flex-direction: column;
     align-items: stretch;
     gap: 12px;
+  }
+
+  .collection-list__row {
+    grid-template-columns: 56px minmax(0, 1fr);
   }
 
   .collection-search .search-field {
@@ -2534,8 +2618,14 @@ select option {
 }
 
 .batch-photo {
+  width: 100%;
+}
+
+.batch-photo__frame {
   position: relative;
   width: 100%;
+  cursor: crosshair;
+  touch-action: none;
 }
 
 .batch-photo img {
@@ -2545,10 +2635,63 @@ select option {
   border-radius: 16px;
 }
 
+.batch-photo__hint {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
 .batch-photo__box {
   position: absolute;
   border: 3px solid #3ddc84;
   border-radius: 6px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.batch-photo__box--draft {
+  pointer-events: none;
+  border-style: dashed;
+}
+
+.batch-photo__handle {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 3px;
+  background: #3ddc84;
+  cursor: nwse-resize;
+}
+
+.card-correction {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.card-correction input,
+.card-correction button {
+  width: 100%;
+}
+
+.card-correction ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card-correction li button {
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-soft);
+  color: var(--text);
+  padding: 8px 10px;
 }
 
 .batch-photo__box span {
