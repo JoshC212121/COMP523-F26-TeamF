@@ -202,6 +202,30 @@ async def search_named_cards(query: str) -> list[dict]:
     return [_match_dict(card) for card in cards_from_search(response.json()) if card.get("id")]
 
 
+async def search_printings(name: str, client: httpx.AsyncClient) -> list[dict]:
+    """Name search without a language filter, so other printings stay available."""
+
+    headers = scrydex_headers()
+    safe = name.replace('"', "").strip()
+    if headers is None or not safe:
+        return []
+
+    response = await client.get(
+        f"{SCRYDEX_API}/pokemon/v1/cards",
+        headers=headers,
+        params={"q": f'name:"{safe}"', "page_size": 24, "include": "prices"},
+    )
+    if response.status_code in {401, 403}:
+        raise ScrydexAuthError(response.text)
+    if response.status_code >= 400:
+        raise httpx.HTTPStatusError(
+            f"Scrydex search failed ({response.status_code}).",
+            request=response.request,
+            response=response,
+        )
+    return [_match_dict(card) for card in cards_from_search(response.json()) if card.get("id")]
+
+
 async def lookup_card(
     identity: CardIdentity,
     crop_jpeg: bytes,
