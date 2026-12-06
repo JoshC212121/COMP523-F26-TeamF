@@ -117,13 +117,13 @@ async def test_identify_crops_maps_server_error_to_unavailable() -> None:
         "backend.services.batch_scan_service.genai.Client", return_value=client
     ), patch(
         "backend.services.batch_scan_service.types.Part.from_bytes", return_value="part"
-    ), patch("backend.services.batch_scan_service.time.sleep"):
+    ):
         with pytest.raises(HTTPException) as caught:
             await identify_crops([b"one"])
 
     assert caught.value.status_code == 503
     assert caught.value.detail == "The scan service is temporarily down. Use search or try again later."
-    assert client.models.generate_content.call_count == 3
+    assert client.models.generate_content.call_count == 2
 
 
 @pytest.mark.asyncio
@@ -144,7 +144,7 @@ async def test_identify_crops_retries_a_temporary_server_error() -> None:
         "backend.services.batch_scan_service.genai.Client", return_value=client
     ), patch(
         "backend.services.batch_scan_service.types.Part.from_bytes", return_value="part"
-    ), patch("backend.services.batch_scan_service.time.sleep"):
+    ):
         identities = await identify_crops([b"one"])
 
     assert identities[0].name == "Pikachu"
@@ -167,7 +167,7 @@ async def test_identify_crops_retries_a_connection_error_once() -> None:
         "backend.services.batch_scan_service.genai.Client", return_value=client
     ), patch(
         "backend.services.batch_scan_service.types.Part.from_bytes", return_value="part"
-    ), patch("backend.services.batch_scan_service.time.sleep"):
+    ):
         identities = await identify_crops([b"one"])
 
     assert identities[0].name == "Pikachu"
@@ -185,13 +185,44 @@ async def test_identify_crops_reports_unreachable_after_connection_retries() -> 
         "backend.services.batch_scan_service.genai.Client", return_value=client
     ), patch(
         "backend.services.batch_scan_service.types.Part.from_bytes", return_value="part"
-    ), patch("backend.services.batch_scan_service.time.sleep"):
+    ):
         with pytest.raises(HTTPException) as caught:
             await identify_crops([b"one"])
 
     assert caught.value.status_code == 503
     assert caught.value.detail == "The scan service could not be reached. Try again in a moment."
-    assert client.models.generate_content.call_count == 3
+    assert client.models.generate_content.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_identify_crops_tries_the_next_model_when_gemini_rejects_the_request() -> None:
+    from google.genai import errors
+
+    response = MagicMock()
+    response.text = '[{"name": "Pikachu", "card_number": "58", "language": "English"}]'
+    client = MagicMock()
+    client.models.generate_content.side_effect = [
+        errors.ClientError(
+            400,
+            {"error": {"code": 400, "status": "INVALID_ARGUMENT", "message": "bad argument"}},
+        ),
+        response,
+    ]
+
+    with patch("backend.services.batch_scan_service.load_dotenv"), patch.dict(
+        "os.environ", {"GEMINI_API_KEY": "test-key"}
+    ), patch(
+        "backend.services.batch_scan_service.genai.Client", return_value=client
+    ), patch(
+        "backend.services.batch_scan_service.types.Part.from_bytes", return_value="part"
+    ):
+        identities = await identify_crops([b"one"])
+
+    assert identities[0].name == "Pikachu"
+    calls = client.models.generate_content.call_args_list
+    assert calls[0].kwargs["model"] == "gemini-flash-lite-latest"
+    assert calls[0].kwargs["config"].thinking_config is None
+    assert calls[1].kwargs["model"] == "gemini-3.5-flash"
 
 
 @pytest.mark.asyncio
