@@ -530,6 +530,29 @@ describe("LiveCameraPanel", () => {
       configurable: true,
       value: original,
     });
+    expect(screen.getByText("Choose photo")).toBeInTheDocument();
+  });
+
+  it("scans a photo chosen from the library", async () => {
+    const onFileCaptured = vi.fn();
+    render(
+      <LiveCameraPanel
+        authToken="token-123"
+        error={null}
+        loading={false}
+        onFileCaptured={onFileCaptured}
+        onSearchResults={vi.fn()}
+      />,
+    );
+
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    expect(input).not.toHaveAttribute("capture");
+    const file = new File(["library-photo"], "card.jpg", { type: "image/jpeg" });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(onFileCaptured).toHaveBeenCalledWith(file);
+    });
   });
 
   it("captures images when the camera is ready", async () => {

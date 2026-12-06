@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { ChangeEvent, useEffect, useId, useRef, useState } from "react";
 import { CardSearchBar } from "./CardSearchBar";
 import { useCardSearch } from "../../hooks/useCardSearch";
 import { CardPricingMatch } from "../../types/app";
@@ -26,6 +26,7 @@ export function LiveCameraPanel({
   onFileCaptured,
   onSearchResults,
 }: LiveCameraPanelProps) {
+  const photoInputId = useId();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   // Keep a ref to the active MediaStream so we can stop all tracks on unmount,
   // which releases the camera indicator light on the device.
@@ -175,6 +176,24 @@ export function LiveCameraPanel({
     }, "image/jpeg", 0.92);
   }
 
+  function showSelectedPhoto(file: File) {
+    const nextPreviewUrl = URL.createObjectURL(file);
+    setCapturedPreviewUrl((current) => {
+      if (current) {
+        URL.revokeObjectURL(current);
+      }
+      return nextPreviewUrl;
+    });
+    onFileCaptured(file);
+  }
+
+  function handlePhotoSelected(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || loading) return;
+    showSelectedPhoto(file);
+  }
+
   const displayError = cameraError ?? error;
 
   return (
@@ -217,17 +236,32 @@ export function LiveCameraPanel({
           </div>
         )}
 
-        {/* Capture button sits below the viewfinder, same as the original layout */}
-        {!cameraError && (
-          <button
-            className={`primary-button camera-button ${(!ready || loading) ? "camera-button--disabled" : ""}`}
-            disabled={!ready || loading}
-            onClick={handleCapture}
-            type="button"
+        <input
+          accept="image/*"
+          className="sr-only"
+          id={photoInputId}
+          onChange={handlePhotoSelected}
+          type="file"
+        />
+        <div className="live-camera__actions">
+          {!cameraError && (
+            <button
+              className={`primary-button camera-button ${(!ready || loading) ? "camera-button--disabled" : ""}`}
+              disabled={!ready || loading}
+              onClick={handleCapture}
+              type="button"
+            >
+              {loading ? "Analyzing..." : "Capture"}
+            </button>
+          )}
+          <label
+            aria-disabled={loading}
+            className={`secondary-button camera-button ${loading ? "camera-button--disabled" : ""}`}
+            htmlFor={photoInputId}
           >
-            {loading ? "Analyzing..." : "Capture"}
-          </button>
-        )}
+            Choose photo
+          </label>
+        </div>
 
         <CardSearchBar
           error={search.error}
