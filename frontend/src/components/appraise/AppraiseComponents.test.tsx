@@ -609,7 +609,7 @@ describe("LiveCameraPanel", () => {
     expect(stop).toHaveBeenCalled();
   });
 
-  it("freezes the snapped frame until the appraisal opens", async () => {
+  it("keeps the snapped frame while the result is open and clears it when dismissed", async () => {
     const stop = vi.fn();
     const getUserMedia = vi.fn().mockResolvedValue({
       getTracks: () => [{ stop }],
@@ -651,6 +651,7 @@ describe("LiveCameraPanel", () => {
       />,
     );
 
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
     const video = document.querySelector("video")!;
     Object.defineProperty(video, "videoWidth", { configurable: true, value: 640 });
     Object.defineProperty(video, "videoHeight", { configurable: true, value: 480 });
@@ -673,13 +674,28 @@ describe("LiveCameraPanel", () => {
       />,
     );
 
+    expect(container.querySelector(".live-camera__capture-preview")).toBeInTheDocument();
+
+    rerender(
+      <LiveCameraPanel
+        authToken="token-123"
+        error={null}
+        isAppraisalOpen={false}
+        loading={false}
+        onFileCaptured={onFileCaptured}
+        onSearchResults={vi.fn()}
+      />,
+    );
+
     await waitFor(() => {
       expect(container.querySelector(".live-camera__capture-preview")).not.toBeInTheDocument();
     });
+    expect(play).toHaveBeenCalled();
 
     expect(createObjectURL).toHaveBeenCalled();
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:capture");
 
+    play.mockRestore();
     revokeObjectURL.mockRestore();
     createObjectURL.mockRestore();
   });

@@ -282,7 +282,7 @@ export function AppraiseScreen({
 					<LiveCameraPanel
 						authToken={authToken}
 						error={error}
-						isAppraisalOpen={isReportOpen || isSearchPageOpen}
+						isAppraisalOpen={isReportOpen || isSearchPageOpen || batchResult !== null}
 						loading={loading}
 						onFileCaptured={handleFileDirect}
 						onSearchResults={handleSearchResults}

@@ -9,8 +9,8 @@ type LiveCameraPanelProps = {
   error: string | null;
   // True while the scan API call is in-flight. Disables the Capture button.
   loading: boolean;
-  // True when the appraisal modal/search page has opened and the frozen frame
-  // should be cleared so the live view can resume underneath.
+  // True while a result panel is open. Closing it clears the frozen frame
+  // and returns to the live camera.
   isAppraisalOpen?: boolean;
   // Called with the captured JPEG File once the user clicks "Capture".
   onFileCaptured: (file: File) => void;
@@ -42,11 +42,23 @@ export function LiveCameraPanel({
 
   const search = useCardSearch(authToken, onSearchResults);
 
+  const appraisalWasOpen = useRef(false);
+
   useEffect(() => {
-    if (isAppraisalOpen && capturedPreviewUrl) {
-      setCapturedPreviewUrl(null);
+    if (isAppraisalOpen) {
+      appraisalWasOpen.current = true;
+      return;
     }
-  }, [capturedPreviewUrl, isAppraisalOpen]);
+    if (!appraisalWasOpen.current) {
+      return;
+    }
+    appraisalWasOpen.current = false;
+    setCapturedPreviewUrl(null);
+    const video = videoRef.current;
+    if (video?.srcObject) {
+      void video.play().catch(() => undefined);
+    }
+  }, [isAppraisalOpen]);
 
   useEffect(() => {
     if (error && capturedPreviewUrl && !isAppraisalOpen) {
