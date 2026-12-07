@@ -20,7 +20,7 @@ This README is the project hub. Detailed setup, architecture, operations, and co
 | ------------ | ------------------------------------------------------------- |
 | Backend      | Python 3.12, FastAPI, SQLModel, SQLAlchemy async, Pydantic    |
 | Database     | Postgres 16, Alembic migrations, seeded Pokemon card data     |
-| Frontend     | React 18, Vite, TypeScript, Vitest, Testing Library           |
+| Frontend     | React 18, Vite, TypeScript, Vitest, Testing Library, CSS      |
 | Tooling      | uv, npm, Docker Compose, VS Code Dev Containers               |
 | Deployment   | GitHub Actions, Cloud Run backend, Firebase Hosting frontend  |
 | Integrations | Google OAuth, JWT auth, Vertex AI, PriceCharting catalog sync |
@@ -65,9 +65,9 @@ After dependencies are installed, `./scripts/dev.sh` starts Postgres, migrates, 
 
 For full local, Docker Compose, and dev container setup details, see [Getting Started](docs/getting-started.md).
 
-## Google Cloud ADC (local Docker / Vertex AI)
+## Google Cloud ADC (local Docker)
 
-If you need to run Vertex AI operations locally or let Docker Compose mount Application Default Credentials (ADC), perform the following steps with your personal Google account.
+If you need to let Docker Compose mount Application Default Credentials (ADC), perform the following steps with your personal Google account.
 
 1. Auth gcloud as your personal Google account:
 
@@ -171,11 +171,8 @@ Implemented today:
 
 - Google OAuth-backed auth flow with JWT session handling.
 - Postgres persistence for users, roles, collection items, and pricing catalog data.
-- React screens for sign-in, appraise, collection, admin, profile, and access-required states.
-- PriceCharting catalog refresh support and admin status visibility.
-- Scan returns a stable appraisal-shaped response while full image reasoning is evolving.
+- React screens for sign-in, appraisal, collection, admin, profile, and access-required pages.
+- Gemini integration for card identification (name and ID)
+- Scrydex API for price and image lookup functionality
+- Scanning of one or multiple cards in one image/file.
 - GitHub Actions deployment workflows for Cloud Run backend updates and Firebase Hosting frontend updates.
-
-Scratched feature:
-
-- The standalone library feature is not part of the current product. Search on the appraise page covers the intended card lookup workflow. Some library code remains in the repo for possible future work, but it should not be treated as an active feature.
